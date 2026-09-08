@@ -1,5 +1,7 @@
 # Kyndryl Fall 2026 Capstone
 
+This project will integrate PortAuth with Odoo through a custom `portauth_odoo` module. The module will verify scoped AI-agent delegation chains before allowing protected purchase-order, vendor-bill, and payment operations. It will also record authorization decisions and Odoo transaction outcomes for auditing.
+
 ## Run Odoo
 
 Docker Desktop must be running.
