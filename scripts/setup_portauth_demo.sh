@@ -39,7 +39,15 @@ else
   echo "Registered the PortAuth issuer as trusted."
 fi
 
-mkdir -p "$(dirname "$CREDENTIAL_FILE")"
+credential_dir="$(dirname "$CREDENTIAL_FILE")"
+mkdir -p "$credential_dir"
+credential_temp="$(mktemp "${credential_dir}/.demo-credential.XXXXXX")"
+chmod 600 "$credential_temp"
+cleanup_credential_temp() {
+  rm -f "$credential_temp"
+}
+trap cleanup_credential_temp EXIT
+
 curl --fail --silent --show-error \
   -X POST "$ISSUER_URL/credentials/issue" \
   -H "Authorization: Bearer $ISSUER_KEY" \
@@ -57,7 +65,10 @@ curl --fail --silent --show-error \
       }
     ]
   }' |
-  python3 -c 'import json, pathlib, sys; path = pathlib.Path(sys.argv[1]); path.write_text(json.load(sys.stdin)["credential"] + "\n", encoding="utf-8"); path.chmod(0o600)' "$CREDENTIAL_FILE"
+  python3 -c 'import json, pathlib, sys; pathlib.Path(sys.argv[1]).write_text(json.load(sys.stdin)["credential"] + "\n", encoding="utf-8")' "$credential_temp"
+
+mv -f "$credential_temp" "$CREDENTIAL_FILE"
+trap - EXIT
 
 echo "Issued a credential limited to proposedPrice <= 100 USD."
 echo "Credential saved to $CREDENTIAL_FILE (mode 600)."

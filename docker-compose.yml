@@ -1,6 +1,12 @@
+# Local development stack. The database passwords and PortAuth API keys below
+# are intentionally development-only and must not be used in a deployment.
+x-portauth-source:
+  repository: https://github.com/kyndryl-open-source/aiagent-portable-authorization.git
+  commit: &portauth-commit 53328ce3a28e958316da378c9d97dbccdb974234
+
 services:
-  db:
-    image: postgres:16
+  odoo-db:
+    image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: odoo
@@ -9,25 +15,114 @@ services:
       test: ["CMD-SHELL", "pg_isready -U odoo -d postgres"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
     volumes:
       - odoo-db-data:/var/lib/postgresql/data
 
   odoo:
-    image: odoo:19.0
+    image: odoo:19.0@sha256:dd9013e669caaa23d26765dc55814655eaeecca7cfc2c265dbabae913bce22fd
     depends_on:
-      db:
+      odoo-db:
         condition: service_healthy
     environment:
-      HOST: db
+      HOST: odoo-db
       USER: odoo
       PASSWORD: odoo
     ports:
-      - "8069:8069"
+      - "127.0.0.1:8069:8069"
     volumes:
       - ./custom_addons:/mnt/extra-addons
+      - ./scripts:/opt/capstone/scripts:ro
       - odoo-web-data:/var/lib/odoo
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8069/web/health', timeout=3).read()"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  portauth-db:
+    image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    environment:
+      POSTGRES_DB: portauth
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d portauth"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - portauth-db-data:/var/lib/postgresql/data
+
+  portauth-issuer:
+    build:
+      context: .
+      dockerfile: docker/portauth/issuer.Dockerfile
+      args:
+        PORTAUTH_SOURCE_COMMIT: *portauth-commit
+    environment:
+      PORT: 3100
+      NODE_ENV: development
+      DATABASE_URL: postgresql://postgres:postgres@portauth-db:5432/portauth
+      DB_SSL: "false"
+      ADMIN_API_KEY: dev-issuer-key-change-me
+      ISSUER_ID: http://portauth-issuer:3100
+      DEFAULT_TTL_HOURS: 24
+      MAX_TTL_HOURS: 720
+    ports:
+      - "127.0.0.1:3100:3100"
+    depends_on:
+      portauth-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  portauth-engine:
+    build:
+      context: .
+      dockerfile: docker/portauth/engine.Dockerfile
+      args:
+        PORTAUTH_SOURCE_COMMIT: *portauth-commit
+    environment:
+      PORT: 3200
+      NODE_ENV: development
+      DATABASE_URL: postgresql://postgres:postgres@portauth-db:5432/portauth
+      DB_SSL: "false"
+      ADMIN_API_KEY: dev-engine-key-change-me
+      PORTAUTH_EVALUATOR_ID: http://portauth-engine:3200
+      PORTAUTH_X509_REVOCATION_POLICY: soft-fail
+    ports:
+      - "127.0.0.1:3200:3200"
+    depends_on:
+      portauth-db:
+        condition: service_healthy
+      portauth-issuer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3200/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  opa:
+    image: openpolicyagent/opa:1.0.0@sha256:c0609fecc0924743f8648dc4a035d2f57ca163dc723ed1d13f3197ba5bd122b3
+    platform: linux/amd64
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies"]
+    ports:
+      - "127.0.0.1:8181:8181"
+    volumes:
+      - ./vendor/portauth/opa/policies:/policies:ro
+    healthcheck:
+      test: ["CMD", "/opa", "eval", "--fail", "--format=raw", "http.send({\"method\":\"get\",\"url\":\"http://localhost:8181/health\"}).status_code == 200"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
 volumes:
   odoo-db-data:
   odoo-web-data:
+  portauth-db-data:

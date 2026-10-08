@@ -1,89 +1,106 @@
 # Agentic Procurement at Scale
 
-This repository contains a first evolutionary prototype for enforcing a procurement action with [PortAuth](https://github.com/kyndryl-open-source/aiagent-portable-authorization). A CLI proposes a substitution to a sample purchase order, sends the signed credential and action context to PortAuth, and changes the order only when the response body explicitly says `"decision": "allow"`.
+This repository contains the first full-environment evolutionary prototype for procurement authorization. It assembles Odoo Community 19, PostgreSQL, the PortAuth issuer and engine, and the OPA sidecar in one local Docker Compose stack. It seeds a small procurement scenario in Odoo and demonstrates the live PortAuth decision flow through the CLI.
 
-This increment intentionally does not include an LLM, Odoo integration, email parsing, a frontend, or a vendor service. The existing Odoo 19 addon scaffold remains in `custom_addons/portauth_odoo` for a later increment.
+The current increment seeds and verifies Odoo purchase-order data, but the Odoo purchase-order operation is not yet wired to call PortAuth. The live authorization demonstration updates the CLI's in-memory sample order. An LLM, email parser, vendor service, frontend, and Odoo-side PortAuth enforcement remain later increments.
 
 ## Prerequisites
 
-- Docker Desktop (or Podman 5+)
-- Git, curl, and Python 3.10+
+- Docker Desktop with Docker Compose v2
+- Git, `curl`, and Python 3.10+
+- Ports `8069`, `8181`, `3100`, and `3200` available on localhost
 
-The demo has no third-party Python dependencies.
+No Python package installation is required for this repository. Docker downloads the pinned Odoo, PostgreSQL, OPA, and Node base images. On ARM hosts, the pinned OPA image is `linux/amd64` and Docker Desktop must provide emulation.
 
-## 1. Start PortAuth
+## One-command environment setup
 
-Clone PortAuth beside this repository and run its documented quickstart:
-
-```bash
-cd ..
-git clone https://github.com/kyndryl-open-source/aiagent-portable-authorization.git
-cd aiagent-portable-authorization
-./quickstart.sh
-```
-
-The quickstart starts PostgreSQL, the issuer on port 3100, the engine on port 3200, and OPA. It also runs PortAuth's own smoke flow. Leave those services running, then return to this repository:
+From the repository root:
 
 ```bash
-cd ../kyndryl-f26-capstone
+./scripts/setup_environment.sh
 ```
 
-## 2. Register the issuer and issue the demo credential
+The setup script:
+
+1. Fetches and verifies PortAuth commit `53328ce3a28e958316da378c9d97dbccdb974234`.
+2. Builds the issuer and engine from source whose contents are checked against the tracked SHA-256 manifest.
+3. Starts all six services and waits for healthy status.
+4. Installs or upgrades the `portauth_odoo` module in the `portauth_test` database.
+5. Seeds the vendor, products, supplier prices, draft purchase order `PO-1001`, and its standard-keyboard line.
+6. Issues a fresh local credential allowing `purchase_order:substitute` with `proposedPrice <= 100`.
+
+The setup is repeatable and does not delete volumes. Module upgrades restore the canonical demo records without creating duplicates. The credential is stored in the ignored `.portauth/demo-credential.jwt` file with mode `600` and expires according to PortAuth's configured TTL (24 hours by default). Rerun setup to issue a fresh credential.
+
+## Full smoke test
 
 ```bash
-./scripts/setup_portauth_demo.sh
+./scripts/smoke_test_environment.sh
 ```
 
-The setup script follows PortAuth's Compose guidance: it registers the credential issuer ID and JWKS address using the internal `portauth-issuer:3100` hostname. It then calls `/credentials/issue` to create a signed credential for `purchase_order:substitute` with a `NumericLimitConstraint` of `proposedPrice <= 100`. The credential is written to the ignored local file `.portauth/demo-credential.jwt` with mode 600.
+The smoke test verifies all six Compose services, their health endpoints, the mounted OPA policy evaluation, the Odoo seed records and duplicate checks, the four Python unit tests, and live PortAuth authorization:
 
-The script's API-key defaults are PortAuth's development-only quickstart values. Override `PORTAUTH_ISSUER_KEY` and `PORTAUTH_ENGINE_KEY` if the PortAuth stack is configured differently.
+- `$80` substitution: PortAuth returns `allow`; the CLI exits `0` and updates its sample order.
+- `$120` substitution: PortAuth returns HTTP `200` with `decision: deny`; the CLI exits `1` and leaves its sample order unchanged.
 
-## 3. Run the allow and deny demonstrations
+The denial is evaluated by PortAuth's `/evaluate` endpoint. The CLI does not replace PortAuth with a local price comparison.
 
-An $80 proposal is allowed and updates the in-memory sample order:
+## Manual CLI demonstration
+
+After setup, run:
 
 ```bash
 python3 -m agents.procurement_demo "Ergonomic keyboard" 80
-```
-
-A $120 proposal receives HTTP 200 with a `deny` decision and leaves the order unchanged:
-
-```bash
 python3 -m agents.procurement_demo "Premium keyboard" 120
 ```
 
-The blocked command exits with status 1 by design. An unreachable PortAuth engine, a failed credential verification, malformed JSON, or a response without an explicit allow/deny decision also fails closed and leaves the order unchanged.
+The first command prints `APPROVED` and an updated order. The second prints `BLOCKED` and the original order. A failed credential verification, unavailable engine, malformed response, or missing decision also fails closed.
 
-## Tests
+## Tests and upstream validation
 
-Run the dependency-free unit tests:
+Repository unit tests:
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-The tests cover explicit approval, an HTTP-200 denial, an unreachable PortAuth engine, and credential verification failure. Authorization responses are mocked in unit tests; the two commands above are the live integration demonstration against the real PortAuth engine.
+The pinned PortAuth commit was validated independently before integration: engine tests passed **114/114**, issuer tests passed **3/3**, and the official PortAuth Compose smoke flow passed **20/20**. The upstream lockfiles currently report six production dependency advisories (one critical, one high, and four moderate) during `npm ci`; this is recorded as an upstream development-stack risk and has not been silently changed.
 
-## Existing Odoo scaffold
-
-The repository also contains an Odoo Community 19 development stack. It is not used by this prototype:
+## Service operations
 
 ```bash
-docker compose up -d
+docker compose ps
+docker compose logs -f portauth-engine
+docker compose logs -f odoo
 ```
 
-Odoo is then available at <http://localhost:8069>. Stop it with `docker compose down`.
+Stop the stack while preserving local data:
+
+```bash
+docker compose stop
+```
+
+For a deliberate clean reset that permanently removes the local Odoo and PortAuth database volumes:
+
+```bash
+docker compose down -v
+```
+
+Run setup again after a reset. The reset command is destructive and is not used by the normal setup path.
+
+## Pinned environment
+
+The exact PortAuth source revision and immutable image references are maintained in [docker-compose.yml](/Users/anujaedavelli/kyndryl-f26-capstone/docker-compose.yml) and [scripts/fetch_portauth.sh](/Users/anujaedavelli/kyndryl-f26-capstone/scripts/fetch_portauth.sh). The PortAuth source-integrity manifest is [docker/portauth/source.sha256](/Users/anujaedavelli/kyndryl-f26-capstone/docker/portauth/source.sha256).
+
+All host-published services bind to localhost only. The Compose credentials and signing keys are development-only values and must not be used beyond a local laptop.
 
 ## Assignment handoff checklist
 
 Group repository URL: <https://github.com/Anuj-Aed/kyndryl-f26-capstone>
 
-After the group reviews the prototype:
+After the group reviews the final prototype:
 
-1. Commit and push the working code to the group GitHub repository.
-2. Create and push the tag `software-prototype` on the submitted commit.
+1. Commit and push the full-environment implementation.
+2. Move or recreate the required `software-prototype` tag on the final submitted commit only if the instructor permits replacing the existing submission tag.
 3. Create `GroupName_SoftwarePrototype.pdf` containing the group repository URL.
-4. Confirm with the instructor whether the Teams destination is **Project Documentation** or **Project Management**, because the assignment wording is inconsistent.
+4. Confirm whether the grading folder is **Project Documentation** or **Project Management**, because the assignment wording names both.
 5. Upload the PDF to the confirmed Teams folder before the Canvas deadline.
-
-No tag or push is performed by the prototype setup.
