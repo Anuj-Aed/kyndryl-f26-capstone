@@ -4,3 +4,5 @@ __pycache__/
 .env
 .portauth/
 /vendor/portauth/
+.venv/
+docs/
