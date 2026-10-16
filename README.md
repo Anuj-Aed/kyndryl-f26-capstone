@@ -2,13 +2,15 @@
 ## Progress Check (10/15)
 Done:
 - Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
-- W1.3 baseline ([`BASELINE.md`](BASELINE.md)).
+- W1.3 PortAuth baseline ([`BASELINE.md`](BASELINE.md)).
 - All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 77 tests pass.
 
 Not done:
-- WBS 1: CI (W1.2, W1.5), vendor receiver (W1.1), bill/journals/agent users/API keys in seed (W1.4).
-- Deny fixtures are only checked offline.
-- WBS 3–12.
+- WBS 1.1 (Compose stack): vendor receiver.
+- WBS 1.2 (Pin images and sources): CI check for `latest` tags.
+- WBS 1.4 (Seed data): bill, journals, agent users, API keys.
+- WBS 1.5 (Smoke test): not in CI.
+- WBS 2.6 (Deny fixtures): not checked against the real engine.
 
 ## Unit Test
 `test_malformed_constraint_is_rejected_not_raised`
