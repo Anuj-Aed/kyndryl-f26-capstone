@@ -1,3 +1,58 @@
+# SUBMISSIONS
+## Progress Check (10/15)
+Done:
+- Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
+- W1.3 baseline ([`BASELINE.md`](BASELINE.md)).
+- All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 77 tests pass.
+
+Not done:
+- WBS 1: CI (W1.2, W1.5), vendor receiver (W1.1), bill/journals/agent users/API keys in seed (W1.4).
+- Deny fixtures are only checked offline.
+- WBS 3–12.
+
+## Unit Test
+`test_malformed_constraint_is_rejected_not_raised`
+
+- **Unit:** `check_attenuation(parent, child)` in [`portauth_chain/attenuation.py`](portauth_chain/attenuation.py). Returns `None` if the child is not wider, otherwise the reason for failure.
+- **Not Covered:** signing, keys, the real profiles, chain structure, PortAuth, the clock.
+- **Input:** 3 parents with one bad constraint each, where the child is a copy of parent:
+  - Numeric with no `operator`
+  - Cumulative with `maxAmount: "lots"`
+  - StringPattern with no `pattern`
+
+  One `subTest` each.
+- **Expected:** a reason containing `malformed`, and no exception.
+- **Check:** `assertIsNotNone(reason)` and `assertIn("malformed", reason)`. An exception errors the test.
+- **Run:** `.venv/bin/python -m unittest tests.test_attenuation.AttenuationTests.test_malformed_constraint_is_rejected_not_raised -v`
+- **Control:** the function takes plain dicts, not tokens. Each case is a dict literal, with no keys, network or Docker.
+- **Observe:** it returns a reason, not a bool. The test can tell "malformed" from "widened" from accepted, and the reason names the cause (`KeyError: 'operator'`).
+- **Next:** send the same credentials to the real engine once agent issuers exist.
+
+## Integration Test
+ `test_child_edits_after_parent_is_signed_do_not_leak_into_parent`
+
+- **Components:**
+  - `profiles` builds d1 from the root.
+  - `keys` supplies the signers.
+  - `tokens` signs both links.
+  - `header` encodes and decodes the chain.
+  - `tokens` decodes the links.
+  - `attenuation` compares child to parent.
+- **Interaction:** root signed → coordinator edits d1 → d1 signed → chain sent → checked.
+- **Input:** fresh keys through an injected env; fixed `NOW`. One fault: append `V-OTHER` to d1's vendors after the root is signed.
+- **Expected:**
+  - in-memory root vendors `["V-VENDOR"]` (intermediate)
+  - received root `["V-VENDOR"]` (intermediate)
+  - received d1 `["V-VENDOR", "V-OTHER"]` (intermediate)
+  - `check_attenuation(root, d1)` names `V-OTHER` (final)
+- **Check:** `assertEqual` on the 3 lists, then `assertIn("V-OTHER", ...)`.
+- **Run:** `.venv/bin/python -m unittest tests.test_chain_integration.ChainIntegrationTests.test_child_edits_after_parent_is_signed_do_not_leak_into_parent -v` → OK (2026-10-15).
+- **Risk:** parent and child share dicts. A child edit then silently changes the parent, and the minting side sees nothing wrong.
+- **Control:** `load_private_jwk(name, environ)` and builders that take `now`. Throwaway keys, fixed clock, no stack, so the injected edit is the only variable.
+- **Observe:** every hop is plain data: dicts, JWT payloads that decode without a key, a base64url JSON header. The test can compare the root in memory, after transport, and next to the child.
+- **Failure:** with the shallow copy put back, the test fails at line 114, the first intermediate check: `['V-VENDOR', 'V-OTHER'] != ['V-VENDOR']`. The root changed before signing, so the bug is in `profiles`, not tokens, header or attenuation. Fix: `delegate()` deep-copies.
+- **Next:** run the same case against `/evaluate/batch` and expect `delegation_widened` on link 1.
+
 # Agentic Procurement at Scale
 
 Capstone prototype: AI agents doing procurement in Odoo, with every action authorized by a PortAuth credential. Odoo isn't wired to PortAuth yet. The CLI demo changes an in-memory order instead.
@@ -80,8 +135,6 @@ Not done:
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
 ```
-
-Upstream PortAuth at the pinned commit: engine 114/114, issuer 3/3, compose smoke 20/20. `npm ci` reports 6 upstream advisories (1 critical, 1 high, 4 moderate), left as-is.
 
 ## Unit Tests
 
