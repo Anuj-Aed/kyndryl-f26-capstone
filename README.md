@@ -1,106 +1,212 @@
+# SUBMISSIONS
+## Progress Check (10/15)
+Done:
+- Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
+- W1.3 PortAuth baseline ([`BASELINE.md`](BASELINE.md)).
+- All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 77 tests pass.
+
+Not done:
+- WBS 1.1 (Compose stack): vendor receiver.
+- WBS 1.2 (Pin images and sources): CI check for `latest` tags.
+- WBS 1.4 (Seed data): bill, journals, agent users, API keys.
+- WBS 1.5 (Smoke test): not in CI.
+- WBS 2.6 (Deny fixtures): not checked against the real engine.
+
+## Unit Test
+`test_malformed_constraint_is_rejected_not_raised`
+
+- **Unit:** `check_attenuation(parent, child)` in [`portauth_chain/attenuation.py`](portauth_chain/attenuation.py). Returns `None` if the child is not wider, otherwise the reason for failure.
+- **Not Covered:** signing, keys, the real profiles, chain structure, PortAuth, the clock.
+- **Input:** 3 parents with one bad constraint each, where the child is a copy of parent:
+  - Numeric with no `operator`
+  - Cumulative with `maxAmount: "lots"`
+  - StringPattern with no `pattern`
+
+  One `subTest` each.
+- **Expected:** a reason containing `malformed`, and no exception.
+- **Check:** `assertIsNotNone(reason)` and `assertIn("malformed", reason)`. An exception errors the test.
+- **Run:** `.venv/bin/python -m unittest tests.test_attenuation.AttenuationTests.test_malformed_constraint_is_rejected_not_raised -v`
+- **Control:** the function takes plain dicts, not tokens. Each case is a dict literal, with no keys, network or Docker.
+- **Observe:** it returns a reason, not a bool. The test can tell "malformed" from "widened" from accepted, and the reason names the cause (`KeyError: 'operator'`).
+- **Next:** send the same credentials to the real engine once agent issuers exist.
+
+## Integration Test
+ `test_child_edits_after_parent_is_signed_do_not_leak_into_parent`
+
+- **Components:**
+  - `profiles` builds d1 from the root.
+  - `keys` supplies the signers.
+  - `tokens` signs both links.
+  - `header` encodes and decodes the chain.
+  - `tokens` decodes the links.
+  - `attenuation` compares child to parent.
+- **Interaction:** root signed → coordinator edits d1 → d1 signed → chain sent → checked.
+- **Input:** fresh keys through an injected env; fixed `NOW`. One fault: append `V-OTHER` to d1's vendors after the root is signed.
+- **Expected:**
+  - in-memory root vendors `["V-VENDOR"]` (intermediate)
+  - received root `["V-VENDOR"]` (intermediate)
+  - received d1 `["V-VENDOR", "V-OTHER"]` (intermediate)
+  - `check_attenuation(root, d1)` names `V-OTHER` (final)
+- **Check:** `assertEqual` on the 3 lists, then `assertIn("V-OTHER", ...)`.
+- **Run:** `.venv/bin/python -m unittest tests.test_chain_integration.ChainIntegrationTests.test_child_edits_after_parent_is_signed_do_not_leak_into_parent -v` → OK (2026-10-15).
+- **Risk:** parent and child share dicts. A child edit then silently changes the parent, and the minting side sees nothing wrong.
+- **Control:** `load_private_jwk(name, environ)` and builders that take `now`. Throwaway keys, fixed clock, no stack, so the injected edit is the only variable.
+- **Observe:** every hop is plain data: dicts, JWT payloads that decode without a key, a base64url JSON header. The test can compare the root in memory, after transport, and next to the child.
+- **Failure:** with the shallow copy put back, the test fails at line 114, the first intermediate check: `['V-VENDOR', 'V-OTHER'] != ['V-VENDOR']`. The root changed before signing, so the bug is in `profiles`, not tokens, header or attenuation. Fix: `delegate()` deep-copies.
+- **Next:** run the same case against `/evaluate/batch` and expect `delegation_widened` on link 1.
+
 # Agentic Procurement at Scale
 
-This repository contains the first full-environment evolutionary prototype for procurement authorization. It assembles Odoo Community 19, PostgreSQL, the PortAuth issuer and engine, and the OPA sidecar in one local Docker Compose stack. It seeds a small procurement scenario in Odoo and demonstrates the live PortAuth decision flow through the CLI.
+Capstone prototype: AI agents doing procurement in Odoo, with every action authorized by a PortAuth credential. Odoo isn't wired to PortAuth yet. The CLI demo changes an in-memory order instead.
 
-The current increment seeds and verifies Odoo purchase-order data, but the Odoo purchase-order operation is not yet wired to call PortAuth. The live authorization demonstration updates the CLI's in-memory sample order. An LLM, email parser, vendor service, frontend, and Odoo-side PortAuth enforcement remain later increments.
+## Requirements
 
-## Prerequisites
+- Docker Desktop (Compose v2)
+- Git, curl, Python 3.10+
+- Free ports 8069, 8181, 3100, 3200
 
-- Docker Desktop with Docker Compose v2
-- Git, `curl`, and Python 3.10+
-- Ports `8069`, `8181`, `3100`, and `3200` available on localhost
+On ARM, the OPA image is amd64 and needs Docker's emulation.
 
-No Python package installation is required for this repository. Docker downloads the pinned Odoo, PostgreSQL, OPA, and Node base images. On ARM hosts, the pinned OPA image is `linux/amd64` and Docker Desktop must provide emulation.
-
-## One-command environment setup
-
-From the repository root:
+## Setup
 
 ```bash
 ./scripts/setup_environment.sh
 ```
 
-The setup script:
+This builds PortAuth at pinned commit `53328ce`, starts 6 services, installs `portauth_odoo`, seeds `PO-1001`, and writes a 24 h demo credential to `.portauth/demo-credential.jwt`. Safe to rerun.
 
-1. Fetches and verifies PortAuth commit `53328ce3a28e958316da378c9d97dbccdb974234`.
-2. Builds the issuer and engine from source whose contents are checked against the tracked SHA-256 manifest.
-3. Starts all six services and waits for healthy status.
-4. Installs or upgrades the `portauth_odoo` module in the `portauth_test` database.
-5. Seeds the vendor, products, supplier prices, draft purchase order `PO-1001`, and its standard-keyboard line.
-6. Issues a fresh local credential allowing `purchase_order:substitute` with `proposedPrice <= 100`.
+Python deps for the credential tools and tests (on Windows, use `.venv\Scripts\python`):
 
-The setup is repeatable and does not delete volumes. Module upgrades restore the canonical demo records without creating duplicates. The credential is stored in the ignored `.portauth/demo-credential.jwt` file with mode `600` and expires according to PortAuth's configured TTL (24 hours by default). Rerun setup to issue a fresh credential.
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
 
-## Full smoke test
+## Demo
+
+```bash
+python3 -m agents.procurement_demo "Ergonomic keyboard" 80    # APPROVED
+python3 -m agents.procurement_demo "Premium keyboard" 120     # BLOCKED: PortAuth denies
+```
+
+Any PortAuth error also blocks.
+
+The smoke test checks the services, OPA, the seed, the tests, and both demo cases:
 
 ```bash
 ./scripts/smoke_test_environment.sh
 ```
 
-The smoke test verifies all six Compose services, their health endpoints, the mounted OPA policy evaluation, the Odoo seed records and duplicate checks, the four Python unit tests, and live PortAuth authorization:
+## Buyer credentials (WBS 2)
 
-- `$80` substitution: PortAuth returns `allow`; the CLI exits `0` and updates its sample order.
-- `$120` substitution: PortAuth returns HTTP `200` with `decision: deny`; the CLI exits `1` and leaves its sample order unchanged.
+One root credential and three delegations (coordinator → procurement → AP → payments), each narrower than its parent.
+- Profiles: [`portauth_chain/profiles.py`](portauth_chain/profiles.py)
+- Example root: [`examples/root-credential.json`](examples/root-credential.json)
+- PortAuth findings: [`BASELINE.md`](BASELINE.md)
 
-The denial is evaluated by PortAuth's `/evaluate` endpoint. The CLI does not replace PortAuth with a local price comparison.
-
-## Manual CLI demonstration
-
-After setup, run:
+With the stack up:
 
 ```bash
-python3 -m agents.procurement_demo "Ergonomic keyboard" 80
-python3 -m agents.procurement_demo "Premium keyboard" 120
+.venv/bin/python -m portauth_chain.keys generate          # 5 keys → .portauth/keys.env (gitignored)
+source .portauth/keys.env
+.venv/bin/python -m portauth_chain.keys issuer-sql | docker compose exec -T portauth-db psql -U postgres -d portauth
+docker compose restart portauth-engine                    # reload issuer keys
+./scripts/register_buyer_issuer.sh
+.venv/bin/python -m portauth_chain.issue_root             # exit 0 = engine allowed the root
+.venv/bin/python -m portauth_chain.fixtures --root .portauth/root.jwt   # valid + 13 deny chains → .portauth/fixtures/
 ```
 
-The first command prints `APPROVED` and an updated order. The second prints `BLOCKED` and the original order. A failed credential verification, unavailable engine, malformed response, or missing decision also fails closed.
+The engine can't verify delegated links until the agents are registered as issuers and their keys are hosted. That part isn't built.
 
-## Tests and upstream validation
+## Progress Check
 
-Repository unit tests:
+Done:
+- Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
+- W1.3 baseline ([`BASELINE.md`](BASELINE.md)).
+- All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 77 tests pass.
+
+Not done:
+- WBS 1: CI (W1.2, W1.5), vendor receiver (W1.1), bill/journals/agent users/API keys in seed (W1.4), teammate README check (W1.6).
+- W2.4 never run live.
+- Agents not registered as issuers, so the engine can't verify delegated links. Deny fixtures are only checked offline.
+- The demo context signs `P00001`, but Odoo seeds `PO-1001`.
+- WBS 3–12.
+
+## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
-The pinned PortAuth commit was validated independently before integration: engine tests passed **114/114**, issuer tests passed **3/3**, and the official PortAuth Compose smoke flow passed **20/20**. The upstream lockfiles currently report six production dependency advisories (one critical, one high, and four moderate) during `npm ci`; this is recorded as an upstream development-stack risk and has not been silently changed.
+## Unit Tests
 
-## Service operations
+- `test_attenuation.py`: `check_attenuation`, a pure function, fed hand-written claim dicts.
+- `test_keys.py`: key generate/load/sign through an injected env. Also scans the repo for private keys.
+- `test_issue_root.py`: `issue_root` with HTTP stubbed.
+- `test_procurement_demo.py`: prototype CLI with PortAuth mocked.
+- `test_profiles.py`: root profile and Friday expiry, with a fixed clock. Its delegation tests also call `check_attenuation`, so those count as component tests.
+
+Bugs found and fixed:
+- The mirror accepted a widening when the parent's list was `[]`, because Python treats it as false.
+- It crashed on malformed constraints.
+
+### `test_malformed_constraint_is_rejected_not_raised`
+
+- **Unit:** `check_attenuation(parent, child)` in [`portauth_chain/attenuation.py`](portauth_chain/attenuation.py). Returns `None` if the child is no wider, else the reason.
+- **Outside the test:** signing, keys, the real profiles, chain structure, PortAuth, the clock.
+- **Input:** 3 parents with one bad constraint each, child = copy of parent:
+  - Numeric with no `operator`
+  - Cumulative with `maxAmount: "lots"`
+  - StringPattern with no `pattern`
+
+  One `subTest` each.
+- **Expected:** a reason containing `malformed`, and no exception.
+- **Check:** `assertIsNotNone(reason)` and `assertIn("malformed", reason)`. An exception errors the test.
+- **Run:** `.venv/bin/python -m unittest tests.test_attenuation.AttenuationTests.test_malformed_constraint_is_rejected_not_raised -v` → OK (2026-10-15).
+- **Control:** the function takes plain dicts, not tokens. Each case is a dict literal, with no keys, network or Docker.
+- **Observe:** it returns a reason, not a bool. The test can tell "malformed" from "widened" from accepted, and the reason names the cause (`KeyError: 'operator'`).
+- **Failure:** before the fix: `FAILED (errors=3)`, with `KeyError: 'operator'`, `ValueError: could not convert string to float: 'lots'`, `KeyError: 'pattern'`. Fix: catch the error and return `malformed constraint (...)`. This fails closed and is stricter than PortAuth.
+- **Next:** send the same credentials to the real engine once agent issuers exist.
+
+## Integration Tests
+
+- `test_chain_integration.py` (4 tests): a chain goes profiles → keys → tokens (sign) → header (transport) → tokens (decode) → attenuation. Each test checks every hop: header size and tokens, per-link signature, decoded = minted, link continuity, per-link reason.
+- `test_fixtures.py`: the valid chain and 13 deny fixtures, run through `tests/chain_oracle.py`, an offline copy of PortAuth's check order.
+- `scripts/smoke_test_environment.sh`: CLI against the live engine. Needs Docker; not run for this branch.
+
+Bug found and fixed: the delegation builders shallow-copied constraints, so editing a child also edited its parent. Not covered yet: the real engine as receiver.
+
+### `test_child_edits_after_parent_is_signed_do_not_leak_into_parent`
+
+- **Components:**
+  - `profiles` builds d1 from the root.
+  - `keys` supplies the signers.
+  - `tokens` signs both links.
+  - `header` encodes and decodes the chain.
+  - `tokens` decodes the links.
+  - `attenuation` compares child to parent.
+- **Interaction:** root signed → coordinator edits d1 → d1 signed → chain sent → checked.
+- **Input:** fresh keys through an injected env; fixed `NOW`. One fault: append `V-OTHER` to d1's vendors after the root is signed.
+- **Expected:**
+  - in-memory root vendors `["V-VENDOR"]` (intermediate)
+  - received root `["V-VENDOR"]` (intermediate)
+  - received d1 `["V-VENDOR", "V-OTHER"]` (intermediate)
+  - `check_attenuation(root, d1)` names `V-OTHER` (final)
+- **Check:** `assertEqual` on the 3 lists, then `assertIn("V-OTHER", ...)`.
+- **Run:** `.venv/bin/python -m unittest tests.test_chain_integration.ChainIntegrationTests.test_child_edits_after_parent_is_signed_do_not_leak_into_parent -v` → OK (2026-10-15).
+- **Risk:** parent and child share dicts. A child edit then silently changes the parent, and the minting side sees nothing wrong.
+- **Control:** `load_private_jwk(name, environ)` and builders that take `now`. Throwaway keys, fixed clock, no stack, so the injected edit is the only variable.
+- **Observe:** every hop is plain data: dicts, JWT payloads that decode without a key, a base64url JSON header. The test can compare the root in memory, after transport, and next to the child.
+- **Failure:** with the shallow copy put back, the test fails at line 114, the first intermediate check: `['V-VENDOR', 'V-OTHER'] != ['V-VENDOR']`. The root changed before signing, so the bug is in `profiles`, not tokens, header or attenuation. Fix: `delegate()` deep-copies.
+- **Next:** run the same case against `/evaluate/batch` and expect `delegation_widened` on link 1.
+
+## Ops
 
 ```bash
 docker compose ps
 docker compose logs -f portauth-engine
-docker compose logs -f odoo
+docker compose stop        # keeps data
+docker compose down -v     # deletes DB volumes; rerun setup after
 ```
 
-Stop the stack while preserving local data:
-
-```bash
-docker compose stop
-```
-
-For a deliberate clean reset that permanently removes the local Odoo and PortAuth database volumes:
-
-```bash
-docker compose down -v
-```
-
-Run setup again after a reset. The reset command is destructive and is not used by the normal setup path.
-
-## Pinned environment
-
-The exact PortAuth source revision and immutable image references are maintained in [docker-compose.yml](/Users/anujaedavelli/kyndryl-f26-capstone/docker-compose.yml) and [scripts/fetch_portauth.sh](/Users/anujaedavelli/kyndryl-f26-capstone/scripts/fetch_portauth.sh). The PortAuth source-integrity manifest is [docker/portauth/source.sha256](/Users/anujaedavelli/kyndryl-f26-capstone/docker/portauth/source.sha256).
-
-All host-published services bind to localhost only. The Compose credentials and signing keys are development-only values and must not be used beyond a local laptop.
-
-## Assignment handoff checklist
-
-Group repository URL: <https://github.com/Anuj-Aed/kyndryl-f26-capstone>
-
-After the group reviews the final prototype:
-
-1. Commit and push the full-environment implementation.
-2. Move or recreate the required `software-prototype` tag on the final submitted commit only if the instructor permits replacing the existing submission tag.
-3. Create `GroupName_SoftwarePrototype.pdf` containing the group repository URL.
-4. Confirm whether the grading folder is **Project Documentation** or **Project Management**, because the assignment wording names both.
-5. Upload the PDF to the confirmed Teams folder before the Canvas deadline.
+Pins live in [`docker-compose.yml`](docker-compose.yml), [`scripts/fetch_portauth.sh`](scripts/fetch_portauth.sh) and [`docker/portauth/source.sha256`](docker/portauth/source.sha256). Credentials are dev-only, and services bind to localhost.

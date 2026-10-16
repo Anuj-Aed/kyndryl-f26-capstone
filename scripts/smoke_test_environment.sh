@@ -7,6 +7,10 @@ readonly SERVICES=(odoo-db odoo portauth-db portauth-issuer portauth-engine opa)
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repository_root}"
 
+# The test suite needs requirements.txt; prefer the project virtualenv when present.
+test_python="python3"
+[[ -x .venv/bin/python ]] && test_python=".venv/bin/python"
+
 fail() {
   echo "FAIL: $*" >&2
   exit 1
@@ -50,7 +54,7 @@ docker compose exec -T odoo \
   --db_user=odoo --db_password=odoo --no-http \
   < scripts/verify_odoo_scenario.py
 
-python3 -m unittest discover -s tests -v
+"${test_python}" -m unittest discover -s tests -v
 echo "PASS: Python unit tests passed."
 
 python3 scripts/live_portauth_smoke.py
