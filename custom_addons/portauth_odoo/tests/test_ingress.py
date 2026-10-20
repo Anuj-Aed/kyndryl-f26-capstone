@@ -102,3 +102,16 @@ class TestProtectedMethodsReadHeaders(common.IngressCase):
 
     def test_current_is_none_outside_a_request(self):
         self.assertIsNone(ingress.current())
+
+
+class TestOtherRoutes(common.IngressCase):
+    def test_web_client_route_is_untouched(self):
+        self.authenticate("portauth-human", "portauth-test")
+        response = self.url_open(
+            "/web/dataset/call_kw/purchase.order.line/write",
+            json={"jsonrpc": "2.0", "method": "call", "params": {
+                "model": "purchase.order.line", "method": "write",
+                "args": [[self.line.id], {"price_unit": 55.0}], "kwargs": {}}},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIs(response.json()["result"], True)

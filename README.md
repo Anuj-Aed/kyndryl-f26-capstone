@@ -124,13 +124,14 @@ Done:
 - Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
 - W1.3 baseline ([`BASELINE.md`](BASELINE.md)).
 - All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 77 tests pass.
+- WBS 4, ingress in `portauth_odoo` (W4.1–W4.4): the JSON-2 hook is found and written up ([`docs/odoo-json2-hook.md`](docs/odoo-json2-hook.md)); agent writes need valid `X-PortAuth-Chain` and `Idempotency-Key` headers, else 403; protected methods read them with `ingress.current()`; agent group. Odoo tests: `scripts/test_odoo_module.sh`, also run by the smoke test.
 
 Not done:
 - WBS 1: CI (W1.2, W1.5), vendor receiver (W1.1), bill/journals/agent users/API keys in seed (W1.4), teammate README check (W1.6).
 - W2.4 never run live.
 - Agents not registered as issuers, so the engine can't verify delegated links. Deny fixtures are only checked offline.
 - The demo context signs `P00001`, but Odoo seeds `PO-1001`.
-- WBS 3–12.
+- WBS 3, 5–12.
 
 ## Tests
 

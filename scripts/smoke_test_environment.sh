@@ -57,6 +57,8 @@ docker compose exec -T odoo \
 
 "${test_python}" -m unittest discover -s tests -v
 echo "PASS: Python unit tests passed."
+./scripts/test_odoo_module.sh
+echo "PASS: portauth_odoo Odoo tests passed."
 
 python3 scripts/live_portauth_smoke.py
 
