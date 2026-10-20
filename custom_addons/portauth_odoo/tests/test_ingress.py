@@ -105,13 +105,21 @@ class TestProtectedMethodsReadHeaders(common.IngressCase):
 
 
 class TestOtherRoutes(common.IngressCase):
-    def test_web_client_route_is_untouched(self):
-        self.authenticate("portauth-human", "portauth-test")
+    def web_client_write(self, login, price):
+        self.authenticate(login, "portauth-test")
         response = self.url_open(
             "/web/dataset/call_kw/purchase.order.line/write",
             json={"jsonrpc": "2.0", "method": "call", "params": {
                 "model": "purchase.order.line", "method": "write",
-                "args": [[self.line.id], {"price_unit": 55.0}], "kwargs": {}}},
+                "args": [[self.line.id], {"price_unit": price}], "kwargs": {}}},
         )
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIs(response.json()["result"], True)
+        self.line.invalidate_recordset()
+        self.assertEqual(self.line.price_unit, price)
+
+    def test_web_client_route_is_untouched(self):
+        self.web_client_write("portauth-human", 55.0)
+
+    def test_web_client_route_is_untouched_for_agents(self):
+        self.web_client_write("portauth-agent", 56.0)
