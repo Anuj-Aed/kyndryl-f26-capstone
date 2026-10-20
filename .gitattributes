@@ -1,0 +1,5 @@
+# Scripts, manifests and configs are consumed by Linux containers; keep LF everywhere.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
