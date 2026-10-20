@@ -60,11 +60,23 @@ export MSYS_NO_PATHCONV=1
 
 log_file="$(mktemp)"
 odoo_stopped=false
+filestore_copied=false
+# The odoo service is stopped while the tests run, so exec is not available; run a one-off container on the same volume.
+run_in_odoo_volume() {
+  docker compose run --rm --no-deps --entrypoint sh odoo -c "$1"
+}
 cleanup() {
   local status=$?
   trap - EXIT
   set +e
-  rm -f "${log_file}"
+  if [[ "${status}" -eq 0 ]]; then
+    rm -f "${log_file}"
+  else
+    echo "Odoo log kept at: ${log_file}" >&2
+  fi
+  if [[ "${filestore_copied}" == "true" ]]; then
+    run_in_odoo_volume "rm -rf /var/lib/odoo/filestore/${TEST_DATABASE}" >/dev/null 2>&1
+  fi
   docker compose exec -T odoo-db dropdb -U odoo --if-exists "${TEST_DATABASE}" >/dev/null 2>&1
   if [[ "${odoo_stopped}" == "true" ]]; then
     docker compose up -d odoo >/dev/null 2>&1 \
@@ -86,6 +98,9 @@ wait_for_stopped odoo
 echo "Copying ${SOURCE_DATABASE} to ${TEST_DATABASE}..."
 docker compose exec -T odoo-db dropdb -U odoo --if-exists "${TEST_DATABASE}"
 docker compose exec -T odoo-db createdb -U odoo -T "${SOURCE_DATABASE}" "${TEST_DATABASE}"
+# createdb copies the database but not Odoo's filestore; without it Odoo fails to read attachments and regenerates assets.
+filestore_copied=true
+run_in_odoo_volume "rm -rf /var/lib/odoo/filestore/${TEST_DATABASE} && cp -a /var/lib/odoo/filestore/${SOURCE_DATABASE} /var/lib/odoo/filestore/${TEST_DATABASE}"
 
 echo "Running ${ODOO_MODULE} tests..."
 set +e

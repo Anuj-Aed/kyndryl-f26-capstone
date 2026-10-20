@@ -95,3 +95,5 @@ Ingress does not:
 - give the idempotency key any meaning (no deduplication, no replay detection).
 
 Those belong to W5.1 and later. Valid headers only mean "well-formed, ready to hand to the authorization function".
+
+Known gap: ingress is bound to the JSON-2 route. The legacy `/jsonrpc` and `/xmlrpc/2/object` routes (still served by the `rpc` addon, deprecated, removal scheduled for Odoo 22) and the web-client `/web/dataset/call_kw` route are not guarded. An API key works as the password for non-interactive auth, so an agent that holds an API key or a password can write through these routes with no chain, for example `execute_kw(..., 'purchase.order.line', 'write', ...)`. The protected-method adapters (WBS 6) will deny when `ingress.current()` is `None`, which covers the three protected methods. Refusing agent users on every non-JSON-2 route is a follow-up (owning card: W6.4 policy map, or W1.4 access rights).

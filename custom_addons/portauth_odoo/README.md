@@ -8,6 +8,8 @@ An agent calling a JSON-2 endpoint (`/json/2/<model>/<method>`) with a method th
 
 A missing or malformed header is refused before the method runs: HTTP 403, `odoo.exceptions.AccessError`, message starting `PortAuth ingress: `. A method that passes can read the headers with `ingress.current()`. See [`docs/odoo-json2-hook.md`](../../docs/odoo-json2-hook.md).
 
+Known gap: only the JSON-2 route is guarded. An agent with an API key or a password can still write through `/jsonrpc`, `/xmlrpc/2/object` and `/web/dataset/call_kw` without a chain. The protected-method adapters (WBS 6) deny when `ingress.current()` is `None`, and refusing agents on the other routes is a follow-up.
+
 Run the module's Odoo tests (on a throwaway copy of the database):
 
 ```bash

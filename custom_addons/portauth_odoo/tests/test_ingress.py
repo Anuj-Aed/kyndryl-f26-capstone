@@ -16,15 +16,29 @@ class TestHumanTraffic(common.IngressCase):
         response = self.call(self.human_key, "purchase.order.line", "write", self.write_body(52.0),
                              chain=self.valid_chain(), key="k-1")
         self.assertEqual(response.status_code, 200, response.text)
+        self.line.invalidate_recordset()
+        self.assertEqual(self.line.price_unit, 52.0)
 
 
 class TestAgentIngress(common.IngressCase):
-    def assert_refused(self, response, fragment):
+    def refuse_writes_recorder(self):
+        """Replace purchase.order.line.write with a recorder; returns the list of calls it saw."""
+        calls = []
+
+        def recorder(records, *args, **kwargs):
+            calls.append(args)
+            return True
+
+        self.patch(self.registry["purchase.order.line"], "write", recorder)
+        return calls
+
+    def assert_refused(self, response, fragment, write_calls):
         self.assertEqual(response.status_code, 403, response.text)
         body = response.json()
         self.assertEqual(body["name"], "odoo.exceptions.AccessError")
         self.assertTrue(body["message"].startswith("PortAuth ingress: "), body["message"])
         self.assertIn(fragment, body["message"])
+        self.assertEqual(write_calls, [], "the write method ran before the refusal")
         self.line.invalidate_recordset()
         self.assertEqual(self.line.price_unit, 50.0)
 
@@ -37,18 +51,22 @@ class TestAgentIngress(common.IngressCase):
         return self.call(self.agent_key, "purchase.order.line", "search_read", body, chain=chain, key=key)
 
     def test_agent_write_missing_chain_is_refused(self):
-        self.assert_refused(self.agent_write(key="k-1"), "X-PortAuth-Chain missing")
+        write_calls = self.refuse_writes_recorder()
+        self.assert_refused(self.agent_write(key="k-1"), "X-PortAuth-Chain missing", write_calls)
 
     def test_agent_write_missing_key_is_refused(self):
-        self.assert_refused(self.agent_write(chain=self.valid_chain()), "Idempotency-Key missing")
+        write_calls = self.refuse_writes_recorder()
+        self.assert_refused(self.agent_write(chain=self.valid_chain()), "Idempotency-Key missing", write_calls)
 
     def test_agent_write_non_base64url_chain_is_refused(self):
-        self.assert_refused(self.agent_write(chain="not*base64url", key="k-1"), "not base64url")
+        write_calls = self.refuse_writes_recorder()
+        self.assert_refused(self.agent_write(chain="not*base64url", key="k-1"), "not base64url", write_calls)
 
     def test_agent_write_oversized_chain_is_refused(self):
         oversized = encode_chain(["a" * (MAX_HEADER_BYTES * 3 // 4 - 4)]) + "A"
         self.assertEqual(len(oversized), MAX_HEADER_BYTES + 1)
-        self.assert_refused(self.agent_write(chain=oversized, key="k-1"), "exceeds 32768 bytes")
+        write_calls = self.refuse_writes_recorder()
+        self.assert_refused(self.agent_write(chain=oversized, key="k-1"), "exceeds 32768 bytes", write_calls)
 
     def test_agent_read_without_headers_passes(self):
         response = self.agent_read()
@@ -121,5 +139,7 @@ class TestOtherRoutes(common.IngressCase):
     def test_web_client_route_is_untouched(self):
         self.web_client_write("portauth-human", 55.0)
 
-    def test_web_client_route_is_untouched_for_agents(self):
+    def test_override_is_bound_to_json2_route_only(self):
+        """An agent writing through /web/dataset/call_kw is not refused: the override is bound to the JSON-2 route.
+        This documents the route gap, not a requirement that agents may write here; see docs/odoo-json2-hook.md."""
         self.web_client_write("portauth-agent", 56.0)
