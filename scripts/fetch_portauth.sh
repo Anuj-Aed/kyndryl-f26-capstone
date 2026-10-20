@@ -25,9 +25,6 @@ if [[ ! -d "${checkout_dir}/.git" ]]; then
   git -C "${checkout_dir}" init --quiet
   git -C "${checkout_dir}" remote add origin "${PORTAUTH_REPOSITORY}"
 fi
-# The manifest hashes LF content and the files are copied into Linux images,
-# so never let a Windows autocrlf setting rewrite the checkout.
-git -C "${checkout_dir}" config core.autocrlf false
 
 origin_url="$(git -C "${checkout_dir}" remote get-url origin)"
 if [[ "${origin_url}" != "${PORTAUTH_REPOSITORY}" ]]; then
@@ -44,6 +41,9 @@ if ! git -C "${checkout_dir}" cat-file -e "${PORTAUTH_COMMIT}^{commit}" 2>/dev/n
   git -C "${checkout_dir}" fetch --depth 1 origin "${PORTAUTH_COMMIT}"
 fi
 
+# The manifest hashes LF content and the files are copied into Linux images,
+# so never let a Windows autocrlf setting rewrite the checkout.
+git -C "${checkout_dir}" config core.autocrlf false
 git -C "${checkout_dir}" checkout --quiet --detach "${PORTAUTH_COMMIT}"
 # Rewrite every file from the index: an earlier checkout made with autocrlf=true
 # left CRLF copies that `git status` considers clean.
