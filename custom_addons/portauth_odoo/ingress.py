@@ -67,3 +67,32 @@ def parse_headers(headers: Mapping[str, str]) -> PortAuthHeaders:
         raise IngressError(f"{CHAIN_HEADER} is empty")
 
     return PortAuthHeaders(chain=tuple(chain), raw_chain=raw_chain, idempotency_key=key)
+
+
+def is_agent(user) -> bool:
+    return user.has_group(AGENT_GROUP)
+
+
+def is_readonly(registry, model_name: str, method_name: str) -> bool:
+    """Mirror Odoo's JSON-2 readonly detection; an unknown model counts as readonly so Odoo can answer 404."""
+    if model_name not in registry:
+        return True
+    for cls in registry[model_name].mro():
+        method = getattr(cls, method_name, None)
+        if hasattr(method, "_readonly"):
+            return method._readonly
+    return False
+
+
+def capture(model_name: str, method_name: str) -> None:
+    """Refuse an agent's write call unless it carries valid PortAuth headers; stash the parsed headers on the request."""
+    from odoo.exceptions import AccessError
+    from odoo.http import request
+
+    if not is_agent(request.env.user) or is_readonly(request.registry, model_name, method_name):
+        return
+    try:
+        parsed = parse_headers(request.httprequest.headers)
+    except IngressError as exc:
+        raise AccessError(f"PortAuth ingress: {exc}") from exc
+    request.portauth_headers = parsed

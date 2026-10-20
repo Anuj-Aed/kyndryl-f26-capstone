@@ -1,7 +1,10 @@
-from .common import IngressCase
+from odoo.addons.portauth_odoo.chain_header import encode_chain
+from odoo.addons.portauth_odoo.ingress import MAX_HEADER_BYTES
+
+from . import common
 
 
-class TestHumanTraffic(IngressCase):
+class TestHumanTraffic(common.IngressCase):
     def test_human_write_without_headers_succeeds(self):
         response = self.call(self.human_key, "purchase.order.line", "write", self.write_body(51.0))
         self.assertEqual(response.status_code, 200, response.text)
@@ -11,4 +14,62 @@ class TestHumanTraffic(IngressCase):
     def test_human_write_with_chain_is_ignored(self):
         response = self.call(self.human_key, "purchase.order.line", "write", self.write_body(52.0),
                              chain=self.valid_chain(), key="k-1")
+        self.assertEqual(response.status_code, 200, response.text)
+
+
+class TestAgentIngress(common.IngressCase):
+    def assert_refused(self, response, fragment):
+        self.assertEqual(response.status_code, 403, response.text)
+        body = response.json()
+        self.assertEqual(body["name"], "odoo.exceptions.AccessError")
+        self.assertTrue(body["message"].startswith("PortAuth ingress: "), body["message"])
+        self.assertIn(fragment, body["message"])
+        self.line.invalidate_recordset()
+        self.assertEqual(self.line.price_unit, 50.0)
+
+    def agent_write(self, chain=None, key=None):
+        return self.call(self.agent_key, "purchase.order.line", "write", self.write_body(53.0),
+                         chain=chain, key=key)
+
+    def agent_read(self, chain=None, key=None):
+        body = {"domain": [["id", "=", self.line.id]], "fields": ["price_unit"]}
+        return self.call(self.agent_key, "purchase.order.line", "search_read", body, chain=chain, key=key)
+
+    def test_agent_write_missing_chain_is_refused(self):
+        self.assert_refused(self.agent_write(key="k-1"), "X-PortAuth-Chain missing")
+
+    def test_agent_write_missing_key_is_refused(self):
+        self.assert_refused(self.agent_write(chain=self.valid_chain()), "Idempotency-Key missing")
+
+    def test_agent_write_non_base64url_chain_is_refused(self):
+        self.assert_refused(self.agent_write(chain="not*base64url", key="k-1"), "not base64url")
+
+    def test_agent_write_oversized_chain_is_refused(self):
+        oversized = encode_chain(["a" * (MAX_HEADER_BYTES * 3 // 4 - 4)]) + "A"
+        self.assertEqual(len(oversized), MAX_HEADER_BYTES + 1)
+        self.assert_refused(self.agent_write(chain=oversized, key="k-1"), "exceeds 32768 bytes")
+
+    def test_agent_read_without_headers_passes(self):
+        response = self.agent_read()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()[0]["price_unit"], 50.0)
+
+    def test_agent_read_with_garbage_headers_passes(self):
+        response = self.agent_read(chain="not*base64url", key="k 1")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()[0]["price_unit"], 50.0)
+
+    def test_agent_unknown_model_is_404_not_403(self):
+        response = self.call(self.agent_key, "no.such.model", "write", {"ids": [1], "vals": {}})
+        self.assertEqual(response.status_code, 404, response.text)
+
+    def test_agent_write_with_valid_headers_reaches_odoo(self):
+        response = self.agent_write(chain=self.valid_chain(), key="k-1")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.line.invalidate_recordset()
+        self.assertEqual(self.line.price_unit, 53.0)
+
+    def test_admin_is_not_an_agent(self):
+        admin_key = self._generate_api_key(self.env.ref("base.user_admin"))
+        response = self.call(admin_key, "purchase.order.line", "write", self.write_body(54.0))
         self.assertEqual(response.status_code, 200, response.text)
