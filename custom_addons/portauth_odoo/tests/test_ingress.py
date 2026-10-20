@@ -1,4 +1,5 @@
-from odoo.addons.portauth_odoo.chain_header import encode_chain
+from odoo.addons.portauth_odoo import ingress
+from odoo.addons.portauth_odoo.chain_header import decode_chain, encode_chain
 from odoo.addons.portauth_odoo.ingress import MAX_HEADER_BYTES
 
 from . import common
@@ -73,3 +74,31 @@ class TestAgentIngress(common.IngressCase):
         admin_key = self._generate_api_key(self.env.ref("base.user_admin"))
         response = self.call(admin_key, "purchase.order.line", "write", self.write_body(54.0))
         self.assertEqual(response.status_code, 200, response.text)
+
+
+class TestProtectedMethodsReadHeaders(common.IngressCase):
+    def test_current_returns_sent_headers_inside_each_protected_method(self):
+        calls = [
+            ("purchase.order.line", "write", self.write_body(54.0)),
+            ("account.move", "action_post", {"ids": []}),
+            ("account.payment.register", "action_create_payments", {"ids": []}),
+        ]
+        for model, method, body in calls:
+            with self.subTest(model=model, method=method):
+                seen = []
+
+                def recorder(records, *args, **kwargs):
+                    seen.append(ingress.current())
+                    return True
+
+                self.patch(self.registry[model], method, recorder)
+                response = self.call(self.agent_key, model, method, body,
+                                     chain=self.valid_chain(), key="k-42")
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(len(seen), 1)
+                self.assertEqual(seen[0].chain, tuple(decode_chain(self.valid_chain())))
+                self.assertEqual(seen[0].raw_chain, self.valid_chain())
+                self.assertEqual(seen[0].idempotency_key, "k-42")
+
+    def test_current_is_none_outside_a_request(self):
+        self.assertIsNone(ingress.current())

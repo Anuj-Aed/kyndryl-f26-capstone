@@ -96,3 +96,12 @@ def capture(model_name: str, method_name: str) -> None:
     except IngressError as exc:
         raise AccessError(f"PortAuth ingress: {exc}") from exc
     request.portauth_headers = parsed
+
+
+def current() -> PortAuthHeaders | None:
+    """The headers `capture` stashed on this request; None outside an HTTP request or when none were captured."""
+    from odoo.http import request
+
+    if not request:
+        return None
+    return getattr(request, "portauth_headers", None)
