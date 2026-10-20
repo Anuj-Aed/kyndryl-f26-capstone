@@ -210,3 +210,5 @@ docker compose down -v     # deletes DB volumes; rerun setup after
 ```
 
 Pins live in [`docker-compose.yml`](docker-compose.yml), [`scripts/fetch_portauth.sh`](scripts/fetch_portauth.sh) and [`docker/portauth/source.sha256`](docker/portauth/source.sha256). Credentials are dev-only, and services bind to localhost.
+
+This was coded by AI
