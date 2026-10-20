@@ -21,8 +21,8 @@ MAX_HEADER_BYTES = 32 * 1024
 MAX_KEY_LENGTH = 128
 AGENT_GROUP = "portauth_odoo.group_portauth_agent"
 
-_BASE64URL = re.compile(r"^[A-Za-z0-9_-]*$")
-_KEY_CHARS = re.compile(r"^[\x21-\x7e]+$")
+_BASE64URL = re.compile(r"[A-Za-z0-9_-]*")
+_KEY = re.compile(rf"[\x21-\x7e]{{1,{MAX_KEY_LENGTH}}}")
 
 
 @dataclass(frozen=True)
@@ -54,14 +54,14 @@ def parse_headers(headers: Mapping[str, str]) -> PortAuthHeaders:
     key = _get(headers, KEY_HEADER)
     if not key:
         raise IngressError(f"{KEY_HEADER} missing")
-    if len(key) > MAX_KEY_LENGTH or not _KEY_CHARS.match(key):
+    if not _KEY.fullmatch(key):
         raise IngressError(f"{KEY_HEADER} invalid")
 
-    if not _BASE64URL.match(raw_chain):
+    if not _BASE64URL.fullmatch(raw_chain):
         raise IngressError(f"{CHAIN_HEADER} is not base64url")
     try:
         chain = chain_header.decode_chain(raw_chain)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise IngressError(f"{CHAIN_HEADER} is not a JSON array of strings") from None
     if not chain:
         raise IngressError(f"{CHAIN_HEADER} is empty")

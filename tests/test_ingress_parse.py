@@ -64,12 +64,20 @@ class ParseHeadersTest(unittest.TestCase):
         self.assertRejected(headers(valid_chain_header(), key=None), "Idempotency-Key missing")
 
     def test_key_too_long_or_with_space(self):
-        for key in ("k" * 129, "k 1"):
+        for key in ("k" * 129, "k 1", "k-1\n"):
             with self.subTest(key=key):
                 self.assertRejected(headers(valid_chain_header(), key=key), "Idempotency-Key invalid")
 
     def test_chain_not_base64url(self):
         self.assertRejected(headers("not*base64url"), "X-PortAuth-Chain is not base64url")
+
+    def test_chain_with_trailing_newline_is_not_base64url(self):
+        self.assertRejected(headers(valid_chain_header() + "\n"), "X-PortAuth-Chain is not base64url")
+
+    def test_deeply_nested_json_is_rejected_not_crashed(self):
+        value = raw_b64url("[" * 24000)
+        self.assertLess(len(value), ingress.MAX_HEADER_BYTES)
+        self.assertRejected(headers(value), "X-PortAuth-Chain is not a JSON array of strings")
 
     def test_chain_not_array_of_strings(self):
         for text in ('{"a":1}', "[1,2]"):
@@ -88,6 +96,9 @@ class ParseHeadersTest(unittest.TestCase):
             headers(valid_chain_header(32768) + "A"),
             headers(valid_chain_header(), key="k" * 129),
             headers(valid_chain_header(), key="k 1"),
+            headers(valid_chain_header(), key="k-1\n"),
+            headers(valid_chain_header() + "\n"),
+            headers(raw_b64url("[" * 24000)),
         ]
         for supplied in cases:
             with self.subTest(supplied=supplied[CHAIN][:20], key=supplied.get(KEY)):
