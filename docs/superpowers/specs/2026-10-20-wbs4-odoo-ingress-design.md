@@ -13,7 +13,7 @@ An agent user that writes without valid headers is refused with `AccessError`. A
 
 ## What we found on Odoo 19 (W4.1)
 
-Read from the `19.0` branch on GitHub on 2026-10-20. Docker was not running, so the pinned image (`odoo:19.0@sha256:dd9013e6...`) was not inspected. The first implementation step checks the same file inside the container and records its line numbers in the note.
+Read from the `19.0` branch on GitHub on 2026-10-20, then checked against the pinned image (`odoo:19.0@sha256:dd9013e6...`, Odoo build `19.0-20260926`). The image's `/usr/lib/python3/dist-packages/odoo/addons/rpc/controllers/json2.py` is byte-identical to the branch copy. In the image, the route decorator starts at line 49, `web_json_2_rpc` at line 57, the `with_context` call is line 66, and `_web_json_2_rpc_readonly` starts at line 23.
 
 **The route.** Odoo 19 moved the RPC endpoints out of `base` into an auto-installed addon named `rpc` (`addons/rpc`, in the default `--load` list `base,rpc,web`). The JSON-2 endpoint is `WebJson2Controller.web_json_2_rpc` in `addons/rpc/controllers/json2.py`:
 
@@ -187,6 +187,6 @@ Left to their own cards, and said so here on purpose:
 
 ## Risks
 
-- **Pinned image differs from the branch head.** Mitigated by the first implementation step: `docker compose run --rm odoo cat /usr/lib/python3/dist-packages/odoo/addons/rpc/controllers/json2.py` and compare before writing the note.
+- **Pinned image differs from the branch head.** Checked on 2026-10-20: identical for `json2.py`. The note cites the image's line numbers. `http.py` and `ir_http.py` were read from the branch only; the call path they define is release-level behaviour, and the W4.2 tests will catch any difference.
 - **Odoo's readonly flag is per method.** A method marked readonly that writes anyway would pass ingress. Odoo retries such a call on a read-write cursor and logs a warning; we document this rather than detect it.
 - **Controller inheritance.** The re-exposed method must carry a bare `@http.route()` so the parent's route arguments are kept. A route argument given by mistake would replace them all.
