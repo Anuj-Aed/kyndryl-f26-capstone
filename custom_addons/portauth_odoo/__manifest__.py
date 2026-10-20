@@ -1,12 +1,13 @@
 {
     "name": "PortAuth Odoo",
     "summary": "Enforce scoped AI-agent authorization in Odoo",
-    "version": "19.0.1.0.1",
+    "version": "19.0.1.1.0",
     "category": "Technical",
     "author": "Capstone Team",
     "license": "LGPL-3",
-    "depends": ["purchase", "account"],
+    "depends": ["purchase", "account", "rpc"],
     "data": [
+        "security/portauth_security.xml",
         "data/procurement_scenario_data.xml",
     ],
     "installable": True,
