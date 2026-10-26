@@ -28,11 +28,13 @@ services:
       HOST: odoo-db
       USER: odoo
       PASSWORD: odoo
+      PYTHONPATH: /opt/capstone
     ports:
       - "127.0.0.1:8069:8069"
     volumes:
       - ./custom_addons:/mnt/extra-addons
       - ./scripts:/opt/capstone/scripts:ro
+      - ./portauth_chain:/opt/capstone/portauth_chain:ro
       - odoo-web-data:/var/lib/odoo
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8069/web/health', timeout=3).read()"]
