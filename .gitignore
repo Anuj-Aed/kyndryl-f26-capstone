@@ -5,4 +5,5 @@ __pycache__/
 .portauth/
 /vendor/portauth/
 .venv/
-docs/
+docs/task-cards.md
+docs/*.pdf

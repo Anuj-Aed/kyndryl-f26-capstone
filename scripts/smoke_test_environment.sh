@@ -10,6 +10,7 @@ cd "${repository_root}"
 # The test suite needs requirements.txt; prefer the project virtualenv when present.
 test_python="python3"
 [[ -x .venv/bin/python ]] && test_python=".venv/bin/python"
+[[ -x .venv/Scripts/python.exe ]] && test_python=".venv/Scripts/python.exe"  # Windows venv layout
 
 fail() {
   echo "FAIL: $*" >&2
@@ -56,6 +57,8 @@ docker compose exec -T odoo \
 
 "${test_python}" -m unittest discover -s tests -v
 echo "PASS: Python unit tests passed."
+./scripts/test_odoo_module.sh
+echo "PASS: portauth_odoo Odoo tests passed."
 
 python3 scripts/live_portauth_smoke.py
 

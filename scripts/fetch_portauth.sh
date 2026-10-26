@@ -41,7 +41,13 @@ if ! git -C "${checkout_dir}" cat-file -e "${PORTAUTH_COMMIT}^{commit}" 2>/dev/n
   git -C "${checkout_dir}" fetch --depth 1 origin "${PORTAUTH_COMMIT}"
 fi
 
+# The manifest hashes LF content and the files are copied into Linux images,
+# so never let a Windows autocrlf setting rewrite the checkout.
+git -C "${checkout_dir}" config core.autocrlf false
 git -C "${checkout_dir}" checkout --quiet --detach "${PORTAUTH_COMMIT}"
+# Rewrite every file from the index: an earlier checkout made with autocrlf=true
+# left CRLF copies that `git status` considers clean.
+git -C "${checkout_dir}" checkout-index --all --force
 
 actual_commit="$(git -C "${checkout_dir}" rev-parse HEAD)"
 if [[ "${actual_commit}" != "${PORTAUTH_COMMIT}" ]]; then
