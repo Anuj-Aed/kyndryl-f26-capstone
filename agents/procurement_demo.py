@@ -11,7 +11,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib import error, request
+from portauth_chain.authorization import authorize
 
 
 ACTION = "purchase_order:substitute"
@@ -53,53 +53,17 @@ class PortAuthClient:
         presenter_id: str,
         request_context: dict[str, Any],
     ) -> dict[str, Any]:
-        body = json.dumps(
-            {
-                "credential": credential,
-                "presenterId": presenter_id,
-                "requestContext": request_context,
-            }
-        ).encode("utf-8")
-        http_request = request.Request(
-            self.evaluate_url,
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
+        context = dict(request_context)
+        result = authorize(
+            credentials=credential, presenter_id=presenter_id,
+            operation=context.pop("action", None), resource=context.pop("resource", None),
+            context=context, engine_url=self.evaluate_url.removesuffix("/evaluate"),
+            timeout=self.timeout,
         )
-
-        try:
-            with request.urlopen(http_request, timeout=self.timeout) as response:
-                raw_response = response.read()
-        except error.HTTPError as exc:
-            detail = _error_detail(exc.read())
-            raise PortAuthError(
-                f"PortAuth verification/evaluation failed (HTTP {exc.code}): {detail}"
-            ) from exc
-        except (error.URLError, TimeoutError, OSError) as exc:
-            reason = getattr(exc, "reason", exc)
-            raise PortAuthError(f"PortAuth is unreachable: {reason}") from exc
-
-        try:
-            result = json.loads(raw_response)
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise PortAuthError("PortAuth returned invalid JSON") from exc
-
-        if not isinstance(result, dict) or result.get("decision") not in {
-            "allow",
-            "deny",
-        }:
-            raise PortAuthError("PortAuth returned no valid allow/deny decision")
-        return result
-
-
-def _error_detail(raw_response: bytes) -> str:
-    try:
-        body = json.loads(raw_response)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return raw_response.decode("utf-8", errors="replace") or "no response body"
-    if isinstance(body, dict):
-        return str(body.get("message") or body.get("error") or body)
-    return str(body)
+        # Preserve the legacy client's exception contract; interpretation is shared.
+        if result.http_status is None or not 200 <= result.http_status < 300 or not result.response:
+            raise PortAuthError(result.message or result.error or "PortAuth evaluation failed")
+        return result.response
 
 
 def propose_substitution(
