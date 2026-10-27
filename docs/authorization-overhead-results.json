@@ -1,0 +1,1060 @@
+{
+  "scope": "Python authorize guard only; deterministic stub, no live PortAuth or Odoo",
+  "recorded_at_utc": "2026-10-27T23:03:54.357233+00:00",
+  "source_revision": "be01d329e314237af4363854a9c2ead9330b53a2",
+  "environment": {
+    "python": "3.14.0 (tags/v3.14.0:ebf955d, Oct  7 2025, 10:15:03) [MSC v.1944 64 bit (AMD64)]",
+    "platform": "Windows-11-10.0.22631-SP0",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 154 Stepping 4, GenuineIntel",
+    "logical_cpu_count": 12,
+    "timer": "QueryPerformanceCounter()",
+    "timer_resolution_seconds": 1e-07,
+    "timer_monotonic": true
+  },
+  "methodology": {
+    "formula": "guard_ns = total_ns - verifier_ns",
+    "verifier_interval": "opener entry through response context-manager exit",
+    "warmup_calls_per_case": 20,
+    "measured_calls_per_case": 100,
+    "p95": "nearest rank: sorted[ceil(0.95 * count) - 1]",
+    "threshold_ms": 50.0,
+    "acceptance_statistic": "maximum",
+    "response_bytes": 559
+  },
+  "cases": {
+    "single": {
+      "credential_count": 1,
+      "credential_bytes": 1487,
+      "operation": "vendor_payment:register",
+      "samples": [
+        {
+          "total_ns": 56400,
+          "verifier_ns": 900,
+          "guard_ns": 55500
+        },
+        {
+          "total_ns": 48500,
+          "verifier_ns": 700,
+          "guard_ns": 47800
+        },
+        {
+          "total_ns": 163900,
+          "verifier_ns": 900,
+          "guard_ns": 163000
+        },
+        {
+          "total_ns": 49200,
+          "verifier_ns": 700,
+          "guard_ns": 48500
+        },
+        {
+          "total_ns": 84200,
+          "verifier_ns": 1000,
+          "guard_ns": 83200
+        },
+        {
+          "total_ns": 76000,
+          "verifier_ns": 1100,
+          "guard_ns": 74900
+        },
+        {
+          "total_ns": 58800,
+          "verifier_ns": 800,
+          "guard_ns": 58000
+        },
+        {
+          "total_ns": 51200,
+          "verifier_ns": 900,
+          "guard_ns": 50300
+        },
+        {
+          "total_ns": 40400,
+          "verifier_ns": 600,
+          "guard_ns": 39800
+        },
+        {
+          "total_ns": 41000,
+          "verifier_ns": 700,
+          "guard_ns": 40300
+        },
+        {
+          "total_ns": 39100,
+          "verifier_ns": 500,
+          "guard_ns": 38600
+        },
+        {
+          "total_ns": 37800,
+          "verifier_ns": 600,
+          "guard_ns": 37200
+        },
+        {
+          "total_ns": 37600,
+          "verifier_ns": 600,
+          "guard_ns": 37000
+        },
+        {
+          "total_ns": 37100,
+          "verifier_ns": 700,
+          "guard_ns": 36400
+        },
+        {
+          "total_ns": 37400,
+          "verifier_ns": 600,
+          "guard_ns": 36800
+        },
+        {
+          "total_ns": 38500,
+          "verifier_ns": 800,
+          "guard_ns": 37700
+        },
+        {
+          "total_ns": 38700,
+          "verifier_ns": 700,
+          "guard_ns": 38000
+        },
+        {
+          "total_ns": 37800,
+          "verifier_ns": 600,
+          "guard_ns": 37200
+        },
+        {
+          "total_ns": 36800,
+          "verifier_ns": 600,
+          "guard_ns": 36200
+        },
+        {
+          "total_ns": 36900,
+          "verifier_ns": 700,
+          "guard_ns": 36200
+        },
+        {
+          "total_ns": 38500,
+          "verifier_ns": 500,
+          "guard_ns": 38000
+        },
+        {
+          "total_ns": 37900,
+          "verifier_ns": 600,
+          "guard_ns": 37300
+        },
+        {
+          "total_ns": 37600,
+          "verifier_ns": 600,
+          "guard_ns": 37000
+        },
+        {
+          "total_ns": 37200,
+          "verifier_ns": 600,
+          "guard_ns": 36600
+        },
+        {
+          "total_ns": 35800,
+          "verifier_ns": 600,
+          "guard_ns": 35200
+        },
+        {
+          "total_ns": 37000,
+          "verifier_ns": 1000,
+          "guard_ns": 36000
+        },
+        {
+          "total_ns": 37400,
+          "verifier_ns": 600,
+          "guard_ns": 36800
+        },
+        {
+          "total_ns": 36100,
+          "verifier_ns": 500,
+          "guard_ns": 35600
+        },
+        {
+          "total_ns": 36600,
+          "verifier_ns": 600,
+          "guard_ns": 36000
+        },
+        {
+          "total_ns": 35800,
+          "verifier_ns": 600,
+          "guard_ns": 35200
+        },
+        {
+          "total_ns": 37200,
+          "verifier_ns": 800,
+          "guard_ns": 36400
+        },
+        {
+          "total_ns": 35600,
+          "verifier_ns": 600,
+          "guard_ns": 35000
+        },
+        {
+          "total_ns": 36100,
+          "verifier_ns": 600,
+          "guard_ns": 35500
+        },
+        {
+          "total_ns": 37300,
+          "verifier_ns": 600,
+          "guard_ns": 36700
+        },
+        {
+          "total_ns": 37100,
+          "verifier_ns": 600,
+          "guard_ns": 36500
+        },
+        {
+          "total_ns": 37500,
+          "verifier_ns": 900,
+          "guard_ns": 36600
+        },
+        {
+          "total_ns": 37900,
+          "verifier_ns": 600,
+          "guard_ns": 37300
+        },
+        {
+          "total_ns": 40500,
+          "verifier_ns": 700,
+          "guard_ns": 39800
+        },
+        {
+          "total_ns": 39500,
+          "verifier_ns": 700,
+          "guard_ns": 38800
+        },
+        {
+          "total_ns": 40300,
+          "verifier_ns": 800,
+          "guard_ns": 39500
+        },
+        {
+          "total_ns": 38900,
+          "verifier_ns": 800,
+          "guard_ns": 38100
+        },
+        {
+          "total_ns": 38000,
+          "verifier_ns": 600,
+          "guard_ns": 37400
+        },
+        {
+          "total_ns": 37800,
+          "verifier_ns": 700,
+          "guard_ns": 37100
+        },
+        {
+          "total_ns": 38800,
+          "verifier_ns": 700,
+          "guard_ns": 38100
+        },
+        {
+          "total_ns": 36100,
+          "verifier_ns": 600,
+          "guard_ns": 35500
+        },
+        {
+          "total_ns": 155000,
+          "verifier_ns": 3300,
+          "guard_ns": 151700
+        },
+        {
+          "total_ns": 131700,
+          "verifier_ns": 1000,
+          "guard_ns": 130700
+        },
+        {
+          "total_ns": 50600,
+          "verifier_ns": 700,
+          "guard_ns": 49900
+        },
+        {
+          "total_ns": 40000,
+          "verifier_ns": 600,
+          "guard_ns": 39400
+        },
+        {
+          "total_ns": 38800,
+          "verifier_ns": 600,
+          "guard_ns": 38200
+        },
+        {
+          "total_ns": 38300,
+          "verifier_ns": 600,
+          "guard_ns": 37700
+        },
+        {
+          "total_ns": 38100,
+          "verifier_ns": 600,
+          "guard_ns": 37500
+        },
+        {
+          "total_ns": 37100,
+          "verifier_ns": 600,
+          "guard_ns": 36500
+        },
+        {
+          "total_ns": 36400,
+          "verifier_ns": 600,
+          "guard_ns": 35800
+        },
+        {
+          "total_ns": 40200,
+          "verifier_ns": 500,
+          "guard_ns": 39700
+        },
+        {
+          "total_ns": 35900,
+          "verifier_ns": 500,
+          "guard_ns": 35400
+        },
+        {
+          "total_ns": 35100,
+          "verifier_ns": 500,
+          "guard_ns": 34600
+        },
+        {
+          "total_ns": 37100,
+          "verifier_ns": 600,
+          "guard_ns": 36500
+        },
+        {
+          "total_ns": 37600,
+          "verifier_ns": 500,
+          "guard_ns": 37100
+        },
+        {
+          "total_ns": 37900,
+          "verifier_ns": 700,
+          "guard_ns": 37200
+        },
+        {
+          "total_ns": 36900,
+          "verifier_ns": 500,
+          "guard_ns": 36400
+        },
+        {
+          "total_ns": 36100,
+          "verifier_ns": 500,
+          "guard_ns": 35600
+        },
+        {
+          "total_ns": 143900,
+          "verifier_ns": 500,
+          "guard_ns": 143400
+        },
+        {
+          "total_ns": 97300,
+          "verifier_ns": 1900,
+          "guard_ns": 95400
+        },
+        {
+          "total_ns": 59700,
+          "verifier_ns": 1000,
+          "guard_ns": 58700
+        },
+        {
+          "total_ns": 49900,
+          "verifier_ns": 800,
+          "guard_ns": 49100
+        },
+        {
+          "total_ns": 42600,
+          "verifier_ns": 700,
+          "guard_ns": 41900
+        },
+        {
+          "total_ns": 39600,
+          "verifier_ns": 600,
+          "guard_ns": 39000
+        },
+        {
+          "total_ns": 37700,
+          "verifier_ns": 500,
+          "guard_ns": 37200
+        },
+        {
+          "total_ns": 37200,
+          "verifier_ns": 500,
+          "guard_ns": 36700
+        },
+        {
+          "total_ns": 36900,
+          "verifier_ns": 600,
+          "guard_ns": 36300
+        },
+        {
+          "total_ns": 36400,
+          "verifier_ns": 600,
+          "guard_ns": 35800
+        },
+        {
+          "total_ns": 37800,
+          "verifier_ns": 500,
+          "guard_ns": 37300
+        },
+        {
+          "total_ns": 36900,
+          "verifier_ns": 600,
+          "guard_ns": 36300
+        },
+        {
+          "total_ns": 36300,
+          "verifier_ns": 500,
+          "guard_ns": 35800
+        },
+        {
+          "total_ns": 36200,
+          "verifier_ns": 500,
+          "guard_ns": 35700
+        },
+        {
+          "total_ns": 36500,
+          "verifier_ns": 500,
+          "guard_ns": 36000
+        },
+        {
+          "total_ns": 36600,
+          "verifier_ns": 600,
+          "guard_ns": 36000
+        },
+        {
+          "total_ns": 36600,
+          "verifier_ns": 500,
+          "guard_ns": 36100
+        },
+        {
+          "total_ns": 38000,
+          "verifier_ns": 500,
+          "guard_ns": 37500
+        },
+        {
+          "total_ns": 36400,
+          "verifier_ns": 600,
+          "guard_ns": 35800
+        },
+        {
+          "total_ns": 36600,
+          "verifier_ns": 600,
+          "guard_ns": 36000
+        },
+        {
+          "total_ns": 36200,
+          "verifier_ns": 600,
+          "guard_ns": 35600
+        },
+        {
+          "total_ns": 35500,
+          "verifier_ns": 500,
+          "guard_ns": 35000
+        },
+        {
+          "total_ns": 35000,
+          "verifier_ns": 600,
+          "guard_ns": 34400
+        },
+        {
+          "total_ns": 36000,
+          "verifier_ns": 600,
+          "guard_ns": 35400
+        },
+        {
+          "total_ns": 40800,
+          "verifier_ns": 600,
+          "guard_ns": 40200
+        },
+        {
+          "total_ns": 35800,
+          "verifier_ns": 500,
+          "guard_ns": 35300
+        },
+        {
+          "total_ns": 35600,
+          "verifier_ns": 600,
+          "guard_ns": 35000
+        },
+        {
+          "total_ns": 36200,
+          "verifier_ns": 500,
+          "guard_ns": 35700
+        },
+        {
+          "total_ns": 35600,
+          "verifier_ns": 500,
+          "guard_ns": 35100
+        },
+        {
+          "total_ns": 34700,
+          "verifier_ns": 500,
+          "guard_ns": 34200
+        },
+        {
+          "total_ns": 33800,
+          "verifier_ns": 600,
+          "guard_ns": 33200
+        },
+        {
+          "total_ns": 35800,
+          "verifier_ns": 500,
+          "guard_ns": 35300
+        },
+        {
+          "total_ns": 35700,
+          "verifier_ns": 400,
+          "guard_ns": 35300
+        },
+        {
+          "total_ns": 54400,
+          "verifier_ns": 700,
+          "guard_ns": 53700
+        },
+        {
+          "total_ns": 44000,
+          "verifier_ns": 500,
+          "guard_ns": 43500
+        },
+        {
+          "total_ns": 38100,
+          "verifier_ns": 400,
+          "guard_ns": 37700
+        },
+        {
+          "total_ns": 37300,
+          "verifier_ns": 500,
+          "guard_ns": 36800
+        },
+        {
+          "total_ns": 48800,
+          "verifier_ns": 500,
+          "guard_ns": 48300
+        }
+      ],
+      "statistics": {
+        "count": 100,
+        "average_ms": 0.044202,
+        "median_ms": 0.037,
+        "p95_ms": 0.0832,
+        "maximum_ms": 0.163,
+        "minimum_ms": 0.0332,
+        "passed": true
+      }
+    },
+    "delegated_chain": {
+      "credential_count": 4,
+      "credential_bytes": 6420,
+      "operation": "vendor_payment:register",
+      "samples": [
+        {
+          "total_ns": 45800,
+          "verifier_ns": 600,
+          "guard_ns": 45200
+        },
+        {
+          "total_ns": 46000,
+          "verifier_ns": 500,
+          "guard_ns": 45500
+        },
+        {
+          "total_ns": 45300,
+          "verifier_ns": 500,
+          "guard_ns": 44800
+        },
+        {
+          "total_ns": 45100,
+          "verifier_ns": 600,
+          "guard_ns": 44500
+        },
+        {
+          "total_ns": 45200,
+          "verifier_ns": 600,
+          "guard_ns": 44600
+        },
+        {
+          "total_ns": 50800,
+          "verifier_ns": 500,
+          "guard_ns": 50300
+        },
+        {
+          "total_ns": 49900,
+          "verifier_ns": 600,
+          "guard_ns": 49300
+        },
+        {
+          "total_ns": 46900,
+          "verifier_ns": 500,
+          "guard_ns": 46400
+        },
+        {
+          "total_ns": 47400,
+          "verifier_ns": 600,
+          "guard_ns": 46800
+        },
+        {
+          "total_ns": 46100,
+          "verifier_ns": 500,
+          "guard_ns": 45600
+        },
+        {
+          "total_ns": 45700,
+          "verifier_ns": 600,
+          "guard_ns": 45100
+        },
+        {
+          "total_ns": 47100,
+          "verifier_ns": 600,
+          "guard_ns": 46500
+        },
+        {
+          "total_ns": 46300,
+          "verifier_ns": 700,
+          "guard_ns": 45600
+        },
+        {
+          "total_ns": 45800,
+          "verifier_ns": 600,
+          "guard_ns": 45200
+        },
+        {
+          "total_ns": 45000,
+          "verifier_ns": 500,
+          "guard_ns": 44500
+        },
+        {
+          "total_ns": 45100,
+          "verifier_ns": 500,
+          "guard_ns": 44600
+        },
+        {
+          "total_ns": 45900,
+          "verifier_ns": 500,
+          "guard_ns": 45400
+        },
+        {
+          "total_ns": 45800,
+          "verifier_ns": 600,
+          "guard_ns": 45200
+        },
+        {
+          "total_ns": 45300,
+          "verifier_ns": 600,
+          "guard_ns": 44700
+        },
+        {
+          "total_ns": 46000,
+          "verifier_ns": 500,
+          "guard_ns": 45500
+        },
+        {
+          "total_ns": 45300,
+          "verifier_ns": 600,
+          "guard_ns": 44700
+        },
+        {
+          "total_ns": 46300,
+          "verifier_ns": 600,
+          "guard_ns": 45700
+        },
+        {
+          "total_ns": 45100,
+          "verifier_ns": 500,
+          "guard_ns": 44600
+        },
+        {
+          "total_ns": 44700,
+          "verifier_ns": 500,
+          "guard_ns": 44200
+        },
+        {
+          "total_ns": 46300,
+          "verifier_ns": 500,
+          "guard_ns": 45800
+        },
+        {
+          "total_ns": 46000,
+          "verifier_ns": 600,
+          "guard_ns": 45400
+        },
+        {
+          "total_ns": 50700,
+          "verifier_ns": 500,
+          "guard_ns": 50200
+        },
+        {
+          "total_ns": 134400,
+          "verifier_ns": 700,
+          "guard_ns": 133700
+        },
+        {
+          "total_ns": 93900,
+          "verifier_ns": 800,
+          "guard_ns": 93100
+        },
+        {
+          "total_ns": 52300,
+          "verifier_ns": 600,
+          "guard_ns": 51700
+        },
+        {
+          "total_ns": 54100,
+          "verifier_ns": 500,
+          "guard_ns": 53600
+        },
+        {
+          "total_ns": 52600,
+          "verifier_ns": 500,
+          "guard_ns": 52100
+        },
+        {
+          "total_ns": 49800,
+          "verifier_ns": 500,
+          "guard_ns": 49300
+        },
+        {
+          "total_ns": 50500,
+          "verifier_ns": 600,
+          "guard_ns": 49900
+        },
+        {
+          "total_ns": 50900,
+          "verifier_ns": 700,
+          "guard_ns": 50200
+        },
+        {
+          "total_ns": 57000,
+          "verifier_ns": 1400,
+          "guard_ns": 55600
+        },
+        {
+          "total_ns": 55200,
+          "verifier_ns": 700,
+          "guard_ns": 54500
+        },
+        {
+          "total_ns": 53300,
+          "verifier_ns": 600,
+          "guard_ns": 52700
+        },
+        {
+          "total_ns": 51600,
+          "verifier_ns": 600,
+          "guard_ns": 51000
+        },
+        {
+          "total_ns": 51200,
+          "verifier_ns": 500,
+          "guard_ns": 50700
+        },
+        {
+          "total_ns": 58900,
+          "verifier_ns": 600,
+          "guard_ns": 58300
+        },
+        {
+          "total_ns": 91100,
+          "verifier_ns": 1000,
+          "guard_ns": 90100
+        },
+        {
+          "total_ns": 108800,
+          "verifier_ns": 1800,
+          "guard_ns": 107000
+        },
+        {
+          "total_ns": 89000,
+          "verifier_ns": 1100,
+          "guard_ns": 87900
+        },
+        {
+          "total_ns": 86400,
+          "verifier_ns": 1100,
+          "guard_ns": 85300
+        },
+        {
+          "total_ns": 87200,
+          "verifier_ns": 1100,
+          "guard_ns": 86100
+        },
+        {
+          "total_ns": 68300,
+          "verifier_ns": 600,
+          "guard_ns": 67700
+        },
+        {
+          "total_ns": 50400,
+          "verifier_ns": 500,
+          "guard_ns": 49900
+        },
+        {
+          "total_ns": 50000,
+          "verifier_ns": 500,
+          "guard_ns": 49500
+        },
+        {
+          "total_ns": 49400,
+          "verifier_ns": 600,
+          "guard_ns": 48800
+        },
+        {
+          "total_ns": 50100,
+          "verifier_ns": 600,
+          "guard_ns": 49500
+        },
+        {
+          "total_ns": 50300,
+          "verifier_ns": 500,
+          "guard_ns": 49800
+        },
+        {
+          "total_ns": 49500,
+          "verifier_ns": 500,
+          "guard_ns": 49000
+        },
+        {
+          "total_ns": 48900,
+          "verifier_ns": 600,
+          "guard_ns": 48300
+        },
+        {
+          "total_ns": 49200,
+          "verifier_ns": 600,
+          "guard_ns": 48600
+        },
+        {
+          "total_ns": 49500,
+          "verifier_ns": 600,
+          "guard_ns": 48900
+        },
+        {
+          "total_ns": 50300,
+          "verifier_ns": 500,
+          "guard_ns": 49800
+        },
+        {
+          "total_ns": 65500,
+          "verifier_ns": 700,
+          "guard_ns": 64800
+        },
+        {
+          "total_ns": 104700,
+          "verifier_ns": 800,
+          "guard_ns": 103900
+        },
+        {
+          "total_ns": 54200,
+          "verifier_ns": 600,
+          "guard_ns": 53600
+        },
+        {
+          "total_ns": 51800,
+          "verifier_ns": 600,
+          "guard_ns": 51200
+        },
+        {
+          "total_ns": 55000,
+          "verifier_ns": 600,
+          "guard_ns": 54400
+        },
+        {
+          "total_ns": 51400,
+          "verifier_ns": 600,
+          "guard_ns": 50800
+        },
+        {
+          "total_ns": 49900,
+          "verifier_ns": 500,
+          "guard_ns": 49400
+        },
+        {
+          "total_ns": 52300,
+          "verifier_ns": 600,
+          "guard_ns": 51700
+        },
+        {
+          "total_ns": 49500,
+          "verifier_ns": 700,
+          "guard_ns": 48800
+        },
+        {
+          "total_ns": 48100,
+          "verifier_ns": 600,
+          "guard_ns": 47500
+        },
+        {
+          "total_ns": 49500,
+          "verifier_ns": 500,
+          "guard_ns": 49000
+        },
+        {
+          "total_ns": 50900,
+          "verifier_ns": 500,
+          "guard_ns": 50400
+        },
+        {
+          "total_ns": 53400,
+          "verifier_ns": 500,
+          "guard_ns": 52900
+        },
+        {
+          "total_ns": 102800,
+          "verifier_ns": 1000,
+          "guard_ns": 101800
+        },
+        {
+          "total_ns": 98200,
+          "verifier_ns": 1100,
+          "guard_ns": 97100
+        },
+        {
+          "total_ns": 95600,
+          "verifier_ns": 1000,
+          "guard_ns": 94600
+        },
+        {
+          "total_ns": 55800,
+          "verifier_ns": 700,
+          "guard_ns": 55100
+        },
+        {
+          "total_ns": 56600,
+          "verifier_ns": 700,
+          "guard_ns": 55900
+        },
+        {
+          "total_ns": 56800,
+          "verifier_ns": 700,
+          "guard_ns": 56100
+        },
+        {
+          "total_ns": 55200,
+          "verifier_ns": 700,
+          "guard_ns": 54500
+        },
+        {
+          "total_ns": 58300,
+          "verifier_ns": 700,
+          "guard_ns": 57600
+        },
+        {
+          "total_ns": 56100,
+          "verifier_ns": 800,
+          "guard_ns": 55300
+        },
+        {
+          "total_ns": 54700,
+          "verifier_ns": 700,
+          "guard_ns": 54000
+        },
+        {
+          "total_ns": 57200,
+          "verifier_ns": 1200,
+          "guard_ns": 56000
+        },
+        {
+          "total_ns": 74600,
+          "verifier_ns": 800,
+          "guard_ns": 73800
+        },
+        {
+          "total_ns": 48900,
+          "verifier_ns": 500,
+          "guard_ns": 48400
+        },
+        {
+          "total_ns": 93200,
+          "verifier_ns": 2900,
+          "guard_ns": 90300
+        },
+        {
+          "total_ns": 92900,
+          "verifier_ns": 900,
+          "guard_ns": 92000
+        },
+        {
+          "total_ns": 61300,
+          "verifier_ns": 600,
+          "guard_ns": 60700
+        },
+        {
+          "total_ns": 52400,
+          "verifier_ns": 900,
+          "guard_ns": 51500
+        },
+        {
+          "total_ns": 49900,
+          "verifier_ns": 600,
+          "guard_ns": 49300
+        },
+        {
+          "total_ns": 49500,
+          "verifier_ns": 600,
+          "guard_ns": 48900
+        },
+        {
+          "total_ns": 47200,
+          "verifier_ns": 500,
+          "guard_ns": 46700
+        },
+        {
+          "total_ns": 46800,
+          "verifier_ns": 500,
+          "guard_ns": 46300
+        },
+        {
+          "total_ns": 45800,
+          "verifier_ns": 500,
+          "guard_ns": 45300
+        },
+        {
+          "total_ns": 47100,
+          "verifier_ns": 600,
+          "guard_ns": 46500
+        },
+        {
+          "total_ns": 48300,
+          "verifier_ns": 600,
+          "guard_ns": 47700
+        },
+        {
+          "total_ns": 46800,
+          "verifier_ns": 500,
+          "guard_ns": 46300
+        },
+        {
+          "total_ns": 48700,
+          "verifier_ns": 600,
+          "guard_ns": 48100
+        },
+        {
+          "total_ns": 46600,
+          "verifier_ns": 500,
+          "guard_ns": 46100
+        },
+        {
+          "total_ns": 45600,
+          "verifier_ns": 500,
+          "guard_ns": 45100
+        },
+        {
+          "total_ns": 45700,
+          "verifier_ns": 500,
+          "guard_ns": 45200
+        },
+        {
+          "total_ns": 46700,
+          "verifier_ns": 600,
+          "guard_ns": 46100
+        }
+      ],
+      "statistics": {
+        "count": 100,
+        "average_ms": 0.055992,
+        "median_ms": 0.0495,
+        "p95_ms": 0.0946,
+        "maximum_ms": 0.1337,
+        "minimum_ms": 0.0442,
+        "passed": true
+      }
+    }
+  },
+  "passed": true
+}
