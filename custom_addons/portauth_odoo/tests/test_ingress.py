@@ -3,6 +3,8 @@ from odoo.addons.portauth_odoo.chain_header import decode_chain, encode_chain
 from odoo.addons.portauth_odoo.ingress import MAX_HEADER_BYTES
 
 from . import common
+from odoo.addons.portauth_odoo import guard
+from portauth_chain.authorization import AuthorizationResult
 
 
 class TestHumanTraffic(common.IngressCase):
@@ -83,6 +85,8 @@ class TestAgentIngress(common.IngressCase):
         self.assertEqual(response.status_code, 404, response.text)
 
     def test_agent_write_with_valid_headers_reaches_odoo(self):
+        # Ingress is tested independently of the verifier's policy result.
+        self.patch(guard, "authorize", lambda **kw: AuthorizationResult(True, "audit-ingress"))
         response = self.agent_write(chain=self.valid_chain(), key="k-1")
         self.assertEqual(response.status_code, 200, response.text)
         self.line.invalidate_recordset()
@@ -123,6 +127,16 @@ class TestProtectedMethodsReadHeaders(common.IngressCase):
 
 
 class TestOtherRoutes(common.IngressCase):
+    def test_legacy_jsonrpc_cannot_bypass_line_guard(self):
+        response = self.url_open("/jsonrpc", json={
+            "jsonrpc": "2.0", "method": "call", "id": 1,
+            "params": {"service": "object", "method": "execute_kw", "args": [
+                self.env.cr.dbname, self.agent.id, self.agent_key, "purchase.order.line", "write",
+                [[self.line.id], {"price_unit": 56.0}]]}})
+        self.assertEqual(response.json()["error"]["data"]["name"], "odoo.exceptions.AccessError")
+        self.line.invalidate_recordset()
+        self.assertEqual(self.line.price_unit, 50.0)
+
     def web_client_write(self, login, price):
         self.authenticate(login, "portauth-test")
         response = self.url_open(
@@ -139,7 +153,15 @@ class TestOtherRoutes(common.IngressCase):
     def test_web_client_route_is_untouched(self):
         self.web_client_write("portauth-human", 55.0)
 
-    def test_override_is_bound_to_json2_route_only(self):
-        """An agent writing through /web/dataset/call_kw is not refused: the override is bound to the JSON-2 route.
-        This documents the route gap, not a requirement that agents may write here; see docs/odoo-json2-hook.md."""
-        self.web_client_write("portauth-agent", 56.0)
+    def test_model_guard_refuses_agent_on_web_client_route(self):
+        """The model guard closes the W4 route gap for PO line writes."""
+        self.authenticate("portauth-agent", "portauth-test")
+        response = self.url_open(
+            "/web/dataset/call_kw/purchase.order.line/write",
+            json={"jsonrpc": "2.0", "method": "call", "params": {
+                "model": "purchase.order.line", "method": "write",
+                "args": [[self.line.id], {"price_unit": 56.0}], "kwargs": {}}},
+        )
+        self.assertEqual(response.json()["error"]["data"]["name"], "odoo.exceptions.AccessError")
+        self.line.invalidate_recordset()
+        self.assertEqual(self.line.price_unit, 50.0)

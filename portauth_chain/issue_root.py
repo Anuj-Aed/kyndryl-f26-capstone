@@ -13,6 +13,7 @@ from urllib import error, request
 
 from agents.procurement_demo import PortAuthClient, PortAuthError
 from portauth_chain.profiles import AGENTS, DEMO_CONTEXT, AuthorizationContext, request_context, root_claims
+from portauth_chain.po_context import number
 
 DEFAULT_ISSUER_URL = "http://localhost:3100"
 DEFAULT_ENGINE_URL = "http://localhost:3200"
@@ -66,13 +67,26 @@ def issue_root(
         raise PortAuthError("PortAuth issuer returned invalid JSON") from exc
 
 
-def root_permit_context(ctx: AuthorizationContext) -> dict[str, Any]:
-    return request_context(ctx, "purchase_order:write_line", vendorRef="V-VENDOR", amount=PERMIT_AMOUNT)
+def root_permit_context(ctx: AuthorizationContext, amount: float = PERMIT_AMOUNT, vendor_ref: str = "V-VENDOR") -> dict[str, Any]:
+    return request_context(ctx, "purchase_order:write_line", vendorRef=vendor_ref, amount=amount)
+
+
+def scenario_context(path: Path) -> tuple[AuthorizationContext, float, str]:
+    """Read the actual Odoo record identifiers exported by the setup command."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    binding = data["authorizationContext"]
+    if (any(not isinstance(binding[key], str) or not binding[key].strip() for key in ("poId", "lineId"))
+            or binding["currency"] != "USD" or data["vendorRef"] != "V-VENDOR"):
+        raise ValueError("scenario must use the buyer profile's USD currency and approved vendor")
+    return (AuthorizationContext(binding["poId"], binding["lineId"],
+                                 number(binding["originalPrice"], positive=True), binding["currency"]),
+            number(data["amount"]), data["vendorRef"])
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--context-file", type=Path, help="Odoo scenario JSON from setup_guard_demo.sh")
     args = parser.parse_args(argv)
 
     issuer_url = os.environ.get("PORTAUTH_ISSUER_URL", DEFAULT_ISSUER_URL)
@@ -80,7 +94,12 @@ def main(argv: list[str] | None = None) -> int:
     engine_url = os.environ.get("PORTAUTH_ENGINE_URL", DEFAULT_ENGINE_URL)
 
     try:
-        issued = issue_root(DEMO_CONTEXT, datetime.now(timezone.utc), issuer_url, issuer_key)
+        ctx, amount, vendor_ref = scenario_context(args.context_file) if args.context_file else (DEMO_CONTEXT, PERMIT_AMOUNT, "V-VENDOR")
+    except (OSError, ValueError, KeyError, TypeError):
+        print("ERROR: invalid Odoo scenario context file", file=sys.stderr)
+        return 1
+    try:
+        issued = issue_root(ctx, datetime.now(timezone.utc), issuer_url, issuer_key)
     except PortAuthError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
@@ -93,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         result = PortAuthClient(engine_url).evaluate(
-            credential, AGENTS["coordinator"], root_permit_context(DEMO_CONTEXT)
+            credential, AGENTS["coordinator"], root_permit_context(ctx, amount, vendor_ref)
         )
     except PortAuthError as exc:
         print(f"REJECTED: {exc}", file=sys.stderr)
