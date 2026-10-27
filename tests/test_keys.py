@@ -1,4 +1,6 @@
 import re
+import os
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -24,6 +26,19 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class KeyTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "Unix file modes")
+    def test_restrictive_umask_keeps_private_keys_secret_and_public_jwks_servable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            previous = os.umask(0o077)
+            try:
+                env_file = generate_key_files(Path(tmp))
+            finally:
+                os.umask(previous)
+            self.assertEqual(stat.S_IMODE(env_file.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE((Path(tmp) / "jwks").stat().st_mode), 0o755)
+            for name in KEY_NAMES:
+                self.assertEqual(stat.S_IMODE((Path(tmp) / "jwks" / f"{name}.json").stat().st_mode), 0o644)
+
     def setUp(self):
         self.jwk = generate_private_jwk("agent:test#key-1")
 

@@ -14,6 +14,7 @@ payload='{
   "issuerId": "'"$ISSUER_ID"'",
   "trustTier": 1,
   "trustedForPermissions": [
+    "purchase_order:substitute",
     "purchase_order:write_line",
     "vendor_bill:post",
     "vendor_payment:register",

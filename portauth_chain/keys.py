@@ -76,13 +76,18 @@ def generate_key_files(out_dir: Path = DEFAULT_OUT_DIR, force: bool = False) -> 
 
     jwks_dir = out_dir / "jwks"
     jwks_dir.mkdir(parents=True, exist_ok=True)
+    # Public keys are served by a different container UID, including when setup
+    # uses umask 077 to protect API keys and the private environment file.
+    jwks_dir.chmod(0o755)
     lines = []
     for name in KEY_NAMES:
         jwk = generate_private_jwk(kid_for(name))
         lines.append(f"export {env_var(name)}='{encode_env_value(jwk)}'")
-        (jwks_dir / f"{name}.json").write_text(
+        public_file = jwks_dir / f"{name}.json"
+        public_file.write_text(
             json.dumps({"keys": [public_jwk(jwk)]}, indent=2) + "\n", encoding="utf-8"
         )
+        public_file.chmod(0o644)
 
     env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     env_file.chmod(0o600)
