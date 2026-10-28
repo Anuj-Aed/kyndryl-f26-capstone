@@ -32,7 +32,6 @@ class AccountPaymentRegister(models.TransientModel):
             self.check_access("write")
             finance_guard.lock_bill(bill)
             candidate = finance_guard.bill_candidate(bill, headers, OPERATION, expected_state="posted")
-            finance_guard.require_payment_scope(headers)
             currency, journal, vendor = bill.currency_id, self.journal_id, bill.commercial_partner_id
             if bill.payment_state != "not_paid":
                 refuse("bill_already_paid")

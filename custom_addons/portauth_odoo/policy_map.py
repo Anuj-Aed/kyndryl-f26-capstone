@@ -21,9 +21,11 @@ POLICY_MAP = (
             "vendorRef", "amount", "priceIncreasePct", "authorizationContext", "productId", "substituteAttributes",
         ),
         "constraints_checked": (
-            "vendorRef is an approved vendor; amount is at most 12000; priceIncreasePct is at most 5; "
-            "authorizationContext (poId, lineId, originalPrice, currency) matches the signed values exactly. "
-            "productId and substituteAttributes are sent but no credential constraint binds them."
+            "Odoo sends vendorRef, amount, priceIncreasePct and authorizationContext (poId, lineId, originalPrice, "
+            "currency); the engine applies the limits the presented chain carries. Today's profiles "
+            "(portauth_chain/profiles.py) carry an approved-vendor list, an amount cap of 12000, a priceIncreasePct cap "
+            "of 5 and the signed authorizationContext values. productId and substituteAttributes are sent but no "
+            "credential constraint binds them."
         ),
         "downstream_records": (
             "The purchase order line and the purchase order totals."
@@ -41,9 +43,10 @@ POLICY_MAP = (
             "vendorRef", "amount", "priceIncreasePct", "authorizationContext", "billId",
         ),
         "constraints_checked": (
-            "The vendor, amount, price-increase and authorizationContext checks above, with amount "
-            "taken from the bill total; billId matches the signed bill exactly; the d2 credential is "
-            "still valid, which is the posting window."
+            "Odoo sends vendorRef, the bill total as amount, priceIncreasePct, authorizationContext and the bill's id as "
+            "billId; the engine applies the limits the presented chain carries. Today's d2 profile binds billId to the "
+            "signed bill exactly, carries the root's amount cap of 12000, and its validity interval is the posting "
+            "window."
         ),
         "downstream_records": (
             "The posted account.move, its sequence number and its journal items."
@@ -54,22 +57,21 @@ POLICY_MAP = (
         "operation": "vendor_payment:register",
         "resource": "/vendor-bills/{bill-id}/payments",
         "state_read": (
-            "The wizard's bill, journal and journal type, amount, payment difference, company, currency, "
-            "partner, partner bank and payment date; the posted bill's residual, payment state, company, "
-            "currency, vendor and purchase order relation; and the leaf credential's journalCode "
-            "constraint and lifetime."
+            "The wizard's bill, journal and journal type, amount, payment difference, company, currency, partner, partner "
+            "bank and payment date; and the posted bill's residual, payment state, company, currency, vendor and purchase "
+            "order relation."
         ),
         "context_fields": (
             "vendorRef", "amount", "priceIncreasePct", "authorizationContext", "billId", "journalCode",
         ),
         "constraints_checked": (
-            "Before the verifier, the adapter refuses locally unless the leaf is d3-shaped (exactly one "
-            "journalCode list and a lifetime of at most 1800 seconds, else payment_scope_missing), the "
-            "amount equals the bill's residual with no payment difference, the wizard's company, currency, "
-            "vendor and partner bank match the bill, and the journal is a bank or cash journal. "
-            "The verifier then applies the bill post checks, with amount taken from the wizard and capped "
-            "at 8000; journalCode is BNK1; the d3 credential is still valid, which is at most 30 minutes "
-            "from issue."
+            "Before the verifier, the adapter refuses locally unless the chain carries the exact billId of the bill, the "
+            "amount equals the bill's residual with no payment difference, the wizard's company, currency, vendor and "
+            "partner bank match the bill, and the journal is a bank or cash journal. Odoo then sends the actual amount, "
+            "journal code, bill and PO bindings, and the engine applies the limits the presented chain carries. Today's "
+            "d3 profile mints a payment credential with an amount cap of 8000, a journalCode list of BNK1 and an expiry "
+            "of at most 30 minutes. d2 also carries vendor_payment:register, bounded only by d2's own limits: the root's "
+            "12000 cap and no journal list."
         ),
         "downstream_records": (
             "The account.payment, its journal entry, the partial reconcile, "

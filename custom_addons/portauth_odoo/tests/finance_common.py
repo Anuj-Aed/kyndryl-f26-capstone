@@ -150,12 +150,8 @@ class FinanceCase(HttpCase):
         """An admin write standing in for procurement's committed, authorized amendment."""
         scenario.line.write({"product_id": scenario.binding["substitute_product_id"], "price_unit": price})
 
-    def chain(self, scenario, *, leaf="d3", bill_id=_SCENARIO_BILL, root_amount_cap=None, expired=False,
-              leaf_lifetime=None):
-        """root→d1 (`leaf="d1"`), →d2(bill_id) or →d3, built from `profiles` with fake signatures.
-
-        `leaf_lifetime` sets the leaf's `exp - iat` in seconds.
-        """
+    def chain(self, scenario, *, leaf="d3", bill_id=_SCENARIO_BILL, root_amount_cap=None, expired=False):
+        """root→d1 (`leaf="d1"`), →d2(bill_id) or →d3, built from `profiles` with fake signatures."""
         if leaf not in ("d1", "d2", "d3"):
             raise ValueError("leaf must be d1, d2 or d3")
         if bill_id is _SCENARIO_BILL:
@@ -172,8 +168,6 @@ class FinanceCase(HttpCase):
             links.append(d2_claims(links[-1], now, bill_id=bill_id))
         if leaf == "d3":
             links.append(d3_claims(links[-1], now))
-        if leaf_lifetime is not None:
-            links[-1]["exp"] = links[-1]["iat"] + leaf_lifetime
         if expired:
             links[-1]["exp"] = int(now.timestamp()) - 60
         return encode_chain([_token(claims) for claims in links])

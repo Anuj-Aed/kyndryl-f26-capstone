@@ -122,26 +122,6 @@ class TestPaymentRegister(FinanceCase):
         self.assertEqual(self.verifier_calls, [])
         self.assert_unpaid()
 
-    def test_ap_with_d2_chain_cannot_pay(self):
-        # d2 grants vendor_payment:register, but only d3 carries the $8,000 cap, BNK1 and the 30-minute window.
-        self.post_bill(self.scenario)
-        bill = self.scenario.bill
-        chain = self.chain(self.scenario, leaf="d2")
-        wizard = self.create_wizard([bill.id], amount=5245.0, chain=chain, role="ap")
-        response = self.pay(wizard, [bill.id], chain=chain, role="ap")
-        self.assert_denied(response, "payment_scope_missing")
-        self.assertEqual(self.verifier_calls, [])
-        self.assert_unpaid()
-
-    def test_d3_leaf_longer_than_payment_window_refused(self):
-        self.post_bill(self.scenario)
-        bill = self.scenario.bill
-        wizard = self.create_wizard([bill.id], amount=5245.0)
-        response = self.pay(wizard, [bill.id], chain=self.chain(self.scenario, leaf_lifetime=1801))
-        self.assert_denied(response, "payment_scope_missing")
-        self.assertEqual(self.verifier_calls, [])
-        self.assert_unpaid()
-
     def test_wizard_creation_alone_pays_nothing(self):
         self.post_bill(self.scenario)
         self.create_wizard([self.scenario.bill.id], amount=5245.0)

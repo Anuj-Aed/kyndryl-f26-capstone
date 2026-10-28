@@ -17,9 +17,7 @@ from typing import Any, Callable
 
 from odoo.tools import float_compare
 
-from portauth_chain.po_context import (
-    ProfileError, baseline_from_chain, bill_binding_from_chain, payment_scope_from_chain, price_increase_pct,
-)
+from portauth_chain.po_context import ProfileError, baseline_from_chain, bill_binding_from_chain, price_increase_pct
 
 from . import guard, ingress
 from .finance_seed import decimal_string
@@ -60,18 +58,6 @@ def with_trusted_context(records):
     """`records` with the request context replaced by its TRUSTED_CONTEXT_KEYS entries."""
     context = records.env.context
     return records.with_context({key: context[key] for key in TRUSTED_CONTEXT_KEYS if key in context})
-
-
-def require_payment_scope(headers) -> None:
-    """Refuse a payment unless the leaf is d3-shaped (journal list, 30-minute lifetime).
-
-    d2 also holds vendor_payment:register and the engine checks only the leaf, so
-    without this a d2 leaf would pay outside d3's cap, journal and window.
-    """
-    try:
-        payment_scope_from_chain(headers.chain)
-    except ProfileError:
-        guard.reject(PAY_OPERATION, "payment_scope_missing", headers=headers)
 
 
 def execute(env, *, operation: str, resource: str, fingerprint_data: dict, action: Callable[[], Any]) -> Any:

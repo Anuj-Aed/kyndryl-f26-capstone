@@ -116,12 +116,16 @@ Operations and resources: `vendor_bill:post` on `/vendor-bills/{bill-id}`;
 context holds `vendorRef`, `amount`, `priceIncreasePct`,
 `authorizationContext` (`poId`, `lineId`, `originalPrice`, `currency`) and
 `billId`, plus `journalCode` for payment. The d2 credential carries the exact
-signed `billId`; d3 inherits it, caps `amount` at 8000, allows only `BNK1` and
-lives at most 30 minutes. d2 also holds `vendor_payment:register`, and the
-engine checks only the leaf, so the payment adapter requires a d3-shaped leaf:
-exactly one `EnumeratedListConstraint` on `journalCode` and a lifetime
-(`exp - iat`) of at most 1800 seconds. Any other leaf, including AP's d2, is
-refused as `payment_scope_missing` before the verifier is called.
+signed `billId`; d3 inherits it.
+
+Odoo hardcodes no limit or window. It sends the actual amount, journal code,
+bill and PO bindings, and the engine applies the limits carried by the presented
+chain. Today's d3 profile (`portauth_chain/profiles.py` `d3_claims`) mints a
+payment credential with an $8,000 amount cap, a `BNK1` journal list and an
+expiry of at most 30 minutes. d2 (AP) also carries `vendor_payment:register`,
+bounded only by d2's own limits: the root's $12,000 cap and no journal list. So
+AP presenting d2 can pay its bound bill within those limits (see Remaining
+integration dependencies).
 
 Refusals raise `AccessError` (HTTP 403) with a bounded message. Every reason
 below is raised before the engine is called, except `authorized_state_changed`,
@@ -138,7 +142,6 @@ also come after the call (see below the table).
 | `bill_vendor_mismatch`, `bill_company_mismatch`, `bill_currency_mismatch` | The bill disagrees with its PO. |
 | `bill_po_mismatch` | Product, UoM, quantity, price, discount, taxes or total differ from the PO line. |
 | `bill_binding_missing`, `invalid_authorization_context` | The chain lacks the signed `billId` or the baseline. |
-| `payment_scope_missing` | The payment leaf is not d3-shaped: it lacks exactly one `journalCode` list, or lives longer than 30 minutes. |
 | `bill_already_paid`, `partial_payment_unsupported` | Payment state is not `not_paid`, or the amount is not the full residual. |
 | `payment_company_mismatch`, `payment_currency_mismatch`, `payment_vendor_mismatch` | The wizard's company, currency, partner or partner bank differs from the bill. |
 | `unsupported_journal` | The journal is not a bank or cash journal. |
@@ -174,7 +177,7 @@ All four agent users get `base.group_user` and `portauth_odoo.group_portauth_age
 |---|---|---|
 | coordinator | none (internal user only) | Nothing in purchasing or accounting. |
 | procurement | `purchase.group_purchase_user` | Amend PO lines (guarded by the PO adapter). |
-| ap | `account.group_account_invoice` | Post the draft bill (guarded). Its d2 leaf cannot pay (`payment_scope_missing`). |
+| ap | `account.group_account_invoice` | Post the draft bill (guarded). Its d2 leaf also carries `vendor_payment:register` (see Remaining integration dependencies). |
 | payments | `account.group_account_invoice` | Register the payment (guarded). |
 
 `group_account_invoice` can write many accounting models, and the refusals above
@@ -228,6 +231,7 @@ and `snapshot()` implement the contract in `simulation/PROVIDERS.md`.
 
 - C's `execute_authorized` and evidence models are needed for `idempotent_payment`, S08 replay and decision counts. The payment fingerprint's nine-key set (including `partnerBankId` and `paymentMethodLineId`) should be agreed with C.
 - C owns adding `billId` to `portauth_chain/denials._FIELDS`; until then a real-engine `billId` denial shows a generic constraint label.
+- Credential profile and contract item for Person 4 (B and D jointly review `profiles.py`), not an Odoo gap: d2 (AP) also carries `vendor_payment:register`, bounded only by d2's own limits (the root's $12,000 cap, no journal list), so AP presenting d2 can pay its bound bill within those limits. Narrowing this is a shared profile or chain-shape change. PortAuth constraints apply to the whole credential, so d2 cannot carry d3's payment limits without breaking bill posting (S05 posts an $8,392 bill, and bill posting has no `journalCode` field).
 - D's vendor provider and two-audience root.
 - A's bridge merge.
 - E's live S01-S08 run.

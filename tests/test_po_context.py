@@ -8,10 +8,9 @@ from portauth_chain.po_context import (
     ProfileError,
     baseline_from_chain,
     bill_binding_from_chain,
-    payment_scope_from_chain,
     price_increase_pct,
 )
-from portauth_chain.profiles import DEMO_CONTEXT, d1_claims, d2_claims, d3_claims, root_claims
+from portauth_chain.profiles import DEMO_CONTEXT, d1_claims, d2_claims, root_claims
 
 
 def token(claims):
@@ -84,61 +83,6 @@ class POContextTests(unittest.TestCase):
             with self.subTest(), self.assertRaises(ProfileError) as caught:
                 bill_binding_from_chain([token(leaf)])
             self.assertNotIn(token(leaf).split(".")[1], str(caught.exception))
-
-    def payment_chain(self, mutate=None):
-        now = datetime.now(timezone.utc)
-        d2 = d2_claims(self.child, now, bill_id="103")
-        d3 = d3_claims(d2, now)
-        if mutate is not None:
-            mutate(d3)
-        return [token(self.root), token(self.child), token(d2), token(d3)]
-
-    def test_payment_scope_from_d3_leaf(self):
-        self.assertEqual(payment_scope_from_chain(self.payment_chain()), ("BNK1",))
-        self.assertEqual(payment_scope_from_chain(tuple(self.payment_chain())), ("BNK1",))
-
-    def test_payment_scope_requires_d3_shaped_leaf(self):
-        now = datetime.now(timezone.utc)
-        d2 = d2_claims(self.child, now, bill_id="103")
-        journal = {"type": "EnumeratedListConstraint", "field": "journalCode", "allowed": ["BNK1"]}
-
-        def journals(d3):
-            return [c for c in d3["constraints"] if c.get("field") == "journalCode"][0]
-
-        refused = {
-            "d2 leaf": [token(self.root), token(self.child), token(d2)],
-            "d1 leaf": [token(self.root), token(self.child)],
-            "empty chain": [],
-            "not a chain": "secret.payload.secret",
-            "malformed leaf": [token(self.root), "h.###.secret"],
-        }
-        for name, mutate in {
-            "lifetime over 30 minutes": lambda c: c.update(exp=c["iat"] + 1801),
-            "float lifetime": lambda c: c.update(exp=float(c["exp"])),
-            "boolean iat": lambda c: c.update(iat=True),
-            "missing exp": lambda c: c.pop("exp"),
-            "missing iat": lambda c: c.pop("iat"),
-            "duplicate journal constraint": lambda c: c["constraints"].append(dict(journal)),
-            "wrong constraint type": lambda c: journals(c).update(type="StringPatternConstraint"),
-            "empty journal list": lambda c: journals(c).update(allowed=[]),
-            "non-string journal": lambda c: journals(c).update(allowed=[1]),
-            "journal list not a list": lambda c: journals(c).update(allowed="BNK1"),
-            "missing journal list": lambda c: journals(c).pop("allowed"),
-        }.items():
-            refused[name] = self.payment_chain(mutate)
-        messages = set()
-        for name, chain in refused.items():
-            with self.subTest(case=name), self.assertRaises(ProfileError) as caught:
-                payment_scope_from_chain(chain)
-            messages.add(str(caught.exception))
-            self.assertNotIn("secret", str(caught.exception))
-        self.assertEqual(len(messages), 1)
-
-    def test_payment_scope_accepts_lifetime_at_the_window(self):
-        chain = self.payment_chain(lambda c: c.update(exp=c["iat"] + 1800))
-        self.assertEqual(payment_scope_from_chain(chain), ("BNK1",))
-        chain = self.payment_chain(lambda c: c.update(exp=c["iat"] + 60))
-        self.assertEqual(payment_scope_from_chain(chain), ("BNK1",))
 
     def test_malformed_and_oversized_payloads_never_echo_credentials(self):
         duplicate = base64.urlsafe_b64encode(b'{"constraints":[],"constraints":[]}').decode().rstrip("=")
