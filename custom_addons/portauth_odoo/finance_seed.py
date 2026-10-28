@@ -5,10 +5,12 @@ Plain functions over an `env`; no HTTP and no commit. Callers (the
 transaction. Everything is find-or-create so a re-run changes nothing.
 """
 
+import re
 from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from odoo import Command, fields
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 from portauth_chain.profiles import AGENTS
 
@@ -34,6 +36,11 @@ PRODUCT_ATTRIBUTES = {
 }
 JOURNALS = {"BNK1": "Operating bank", "BNK2": "Secondary bank"}
 CANONICAL_BILL_REF = "BR-INV-CANONICAL"
+REQUEST_FIELDS = frozenset(
+    ("namespace", "scenario", "order", "offer", "companies", "products", "journals", "policy", "bill"))
+NAMESPACE_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")
+# Payments in these states never moved money, so the state read ignores them.
+INACTIVE_PAYMENT_STATES = ("draft", "canceled", "rejected")
 OUTSTANDING_ACCOUNT = {
     "code": "PAOP1", "name": "PortAuth outstanding payments",
     "account_type": "asset_current", "reconcile": True,
@@ -154,3 +161,157 @@ def rotate_keys(env, agents, name, *, days=1):
         keys[role] = Keys.with_user(user).sudo()._generate(None, name, expiry)
     env.registry.clear_cache()
     return keys
+
+
+def decimal_string(value, digits):
+    """Format a float/str/Decimal with exactly `digits` places (52.45 -> "52.45", 50.0 -> "50.00")."""
+    number = Decimal(repr(value)) if isinstance(value, float) else Decimal(str(value))
+    return f"{number.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP):f}"
+
+
+def _invalid(message):
+    raise ValidationError(message)
+
+
+def _validated(env, request):
+    """Check `request` against the company and itself; return the values `create_scenario` needs.
+
+    Every failure is a ValidationError with a fixed message, raised before
+    anything is created.
+    """
+    if not isinstance(request, dict) or set(request) != REQUEST_FIELDS:
+        _invalid("Finance scenario request must have exactly the nine documented keys.")
+    namespace = request["namespace"]
+    if not isinstance(namespace, str) or not NAMESPACE_PATTERN.fullmatch(namespace):
+        _invalid("Simulation namespace is not valid.")
+    if env["portauth.finance.scenario"].search_count([("namespace", "=", namespace)]):
+        _invalid("Simulation namespace already exists")
+    try:
+        return _check_rows(env, request)
+    except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError):
+        _invalid("Finance scenario request is malformed.")
+
+
+def _check_rows(env, request):
+    currency = env.company.currency_id.name
+    order, offer, policy, bill = request["order"], request["offer"], request["policy"], request["bill"]
+    if not (order["currency"] == offer["currency"] == policy["currency"] == currency):
+        _invalid("Order, offer and policy currencies must equal the company currency.")
+    if Decimal(order["tax_pct"]) != 0 or Decimal(order["freight"]) != 0:
+        _invalid("Tax and freight must be zero.")
+    quantity = int(order["quantity"])
+    if type(offer["quantity"]) is not int or not quantity == offer["quantity"] > 0:
+        _invalid("Order and offer quantities must be the same positive integer.")
+    if Decimal(offer["total"]) != quantity * Decimal(offer["unit_price"]):
+        _invalid("Offer total must equal quantity times unit price.")
+    products = {row["product_ref"]: row for row in request["products"]}
+    original_ref, substitute_ref = order["product_ref"], offer["product_ref"]
+    if original_ref == substitute_ref or original_ref not in products or substitute_ref not in products:
+        _invalid("Order and offer must name two different known products.")
+    suppliers = [row for row in request["companies"] if row["company_id"] == order["supplier_id"]]
+    if len(suppliers) != 1 or suppliers[0]["counterparty_ref"] != policy["vendor_ref"]:
+        _invalid("Supplier counterparty does not match the policy vendor.")
+    if (bill["state"] != "draft" or bill["order_template_id"] != order["order_template_id"]
+            or bill["payment_terms"] != "on_invoice"):
+        _invalid("Bill template must be a draft on-invoice bill for the order.")
+    journals = request["journals"]
+    if not journals or any(not row["journal_code"] or not row["name"] for row in journals):
+        _invalid("Finance scenario request needs at least one journal.")
+    return {
+        "namespace": request["namespace"], "supplier": suppliers[0],
+        "original": products[original_ref], "substitute": products[substitute_ref],
+        "quantity": quantity, "original_price": float(Decimal(order["original_unit_price"])),
+        "offer_price": float(Decimal(offer["unit_price"])),
+        "delivery_days": int(order["delivery_days"]),
+        "bill_ref": f"{bill['supplier_invoice_ref']}-{request['namespace']}", "journals": journals,
+    }
+
+
+def _create_product(env, row, namespace):
+    product = env["product.product"].create({
+        "name": f"{row['name']} [{namespace}]", "default_code": row["product_ref"],
+        "type": "consu", "purchase_ok": True, "sale_ok": False,
+        "uom_id": env.ref("uom.product_uom_unit").id,
+    })
+    ensure_product_attributes(env, product, {name: row[name.lower()] for name in ATTRIBUTES})
+    return product.product_tmpl_id.product_variant_id
+
+
+def create_scenario(env, request):
+    """Create one isolated namespace: PO, matching draft bill, journals, keys and the scenario row."""
+    plan = _validated(env, request)
+    namespace = plan["namespace"]
+    partner = env["res.partner"].create({
+        "name": f"{plan['supplier']['name']} [{namespace}]",
+        "ref": plan["supplier"]["counterparty_ref"], "supplier_rank": 1,
+    })
+    original = _create_product(env, plan["original"], namespace)
+    substitute = _create_product(env, plan["substitute"], namespace)
+    unit = env.ref("uom.product_uom_unit")
+    order = env["purchase.order"].create({
+        "name": "PO-" + namespace, "partner_id": partner.id,
+        "order_line": [Command.create({
+            "product_id": original.id, "name": original.display_name,
+            "product_qty": plan["quantity"], "product_uom_id": unit.id,
+            "price_unit": plan["original_price"], "tax_ids": [Command.clear()],
+            "date_planned": fields.Datetime.now() + timedelta(days=plan["delivery_days"]),
+        })],
+    })
+    line = order.order_line
+    bill = env["account.move"].create({
+        "move_type": "in_invoice", "partner_id": partner.id, "ref": plan["bill_ref"],
+        "invoice_date": fields.Date.context_today(order),
+        "invoice_payment_term_id": env.ref("account.account_payment_term_immediate").id,
+        "invoice_line_ids": [Command.create({
+            "product_id": substitute.id, "name": substitute.display_name,
+            "quantity": plan["quantity"], "price_unit": plan["offer_price"],
+            "product_uom_id": unit.id, "tax_ids": [Command.clear()], "purchase_line_id": line.id,
+        })],
+    })
+    journals = {row["journal_code"]: ensure_journal(env, row["journal_code"], row["name"])
+                for row in plan["journals"]}
+    keys = rotate_keys(env, ensure_agents(env), "PortAuth simulation " + namespace)
+    env["portauth.finance.scenario"].create({
+        "namespace": namespace, "po_id": order.id, "line_id": line.id, "bill_id": bill.id,
+        "original_product_id": original.id, "substitute_product_id": substitute.id,
+        "original_product_ref": plan["original"]["product_ref"],
+        "substitute_product_ref": plan["substitute"]["product_ref"],
+    })
+    return {
+        "namespace": namespace, "database": env.cr.dbname, "po_ref": order.name,
+        "po_id": order.id, "line_id": line.id, "bill_id": bill.id,
+        "original_product_id": original.id, "substitute_product_id": substitute.id,
+        "journal_ids": {code: journal.id for code, journal in journals.items()},
+        "api_keys": keys,
+    }
+
+
+def scenario_state(env, namespace):
+    """Read the Finance snapshot from the live PO line, bill and payments, never from stored copies."""
+    scenario = env["portauth.finance.scenario"].search([("namespace", "=", namespace)], limit=1)
+    line, bill = scenario.line_id, scenario.bill_id
+    if not (scenario and line.exists() and bill.exists()):
+        raise UserError("Unknown simulation namespace or its records are gone.")
+    if bill.state not in ("draft", "posted"):
+        raise UserError("The scenario bill is neither draft nor posted.")
+    refs = {scenario.original_product_id.id: scenario.original_product_ref,
+            scenario.substitute_product_id.id: scenario.substitute_product_ref}
+    if line.product_id.id not in refs:
+        raise UserError("The scenario PO line holds an unrelated product.")
+    posted_bills = env["account.move"].search_count([
+        ("move_type", "=", "in_invoice"), ("state", "=", "posted"),
+        ("line_ids.purchase_line_id", "=", line.id)])
+    payments = (bill._get_reconciled_payments() | bill.matched_payment_ids).filtered(
+        lambda payment: payment.state not in INACTIVE_PAYMENT_STATES)
+    money_digits = bill.currency_id.decimal_places
+    price_digits = env["decimal.precision"].precision_get("Product Price")
+    return {
+        "posted_bill_count": posted_bills,
+        "payment_count": len(payments),
+        "po_unit_price": decimal_string(line.price_unit, price_digits),
+        "product_ref": refs[line.product_id.id],
+        "bill_total": decimal_string(bill.amount_total, money_digits),
+        "bill_state": bill.state,
+        "bill_residual": decimal_string(bill.amount_residual, money_digits),
+        "payment_total": decimal_string(sum(payments.mapped("amount")), money_digits),
+    }
