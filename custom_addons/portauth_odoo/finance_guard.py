@@ -1,0 +1,134 @@
+"""Receiver-side derivation shared by the guarded vendor-bill methods.
+
+Everything the verifier sees is read from the bill, its linked PO line and the
+signed baseline; RPC arguments and context never contribute. PO, line and bill
+IDs are not compared with the credential here: PortAuth compares the derived
+values with the signed ones.
+"""
+
+import contextvars
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from odoo.tools import float_compare
+
+from portauth_chain.po_context import ProfileError, baseline_from_chain, bill_binding_from_chain, price_increase_pct
+
+from . import guard
+
+POST_OPERATION = "vendor_bill:post"
+PAY_OPERATION = "vendor_payment:register"
+
+# Server code sets this only around the ORM call it has just authorized; no RPC input reaches it.
+_authorized_mutation = contextvars.ContextVar("portauth_authorized_mutation", default=False)
+
+
+def bill_resource(bill) -> str:
+    return f"/vendor-bills/{bill.id}"
+
+
+def payment_resource(bill) -> str:
+    return f"/vendor-bills/{bill.id}/payments"
+
+
+@contextmanager
+def authorized_mutation():
+    token = _authorized_mutation.set(True)
+    try:
+        yield
+    finally:
+        _authorized_mutation.reset(token)
+
+
+def in_authorized_mutation() -> bool:
+    return _authorized_mutation.get()
+
+
+def execute(env, *, operation: str, resource: str, fingerprint_data: dict, action: Callable[[], Any]) -> Any:
+    """Route through the shared gate/replay helper once it exists, else run the action directly."""
+    helper = getattr(guard, "execute_authorized", None)
+    if callable(helper):
+        return helper(env, operation=operation, resource=resource, fingerprint_data=fingerprint_data, action=action)
+    return action()
+
+
+@dataclass(frozen=True)
+class BillCandidate:
+    bill: Any
+    order_line: Any
+    context: dict
+    snapshot: tuple
+
+
+def bill_snapshot(bill) -> tuple:
+    """The bill values an authorized post or payment must leave unchanged."""
+    lines = bill.invoice_line_ids.filtered(lambda line: line.display_type == "product")
+    return (bill.id, bill.partner_id.id, bill.commercial_partner_id.id, bill.company_id.id,
+            bill.currency_id.id, bill.amount_total,
+            tuple((line.id, line.product_id.id, line.product_uom_id.id, line.quantity, line.price_unit,
+                   line.discount, tuple(sorted(line.tax_ids.ids)), line.purchase_line_id.id)
+                  for line in lines))
+
+
+def _line_matches(bill_line, order_line) -> bool:
+    precision = bill_line.env["decimal.precision"].precision_get
+    return (bill_line.product_id == order_line.product_id
+            and bill_line.product_uom_id == order_line.product_uom_id
+            and float_compare(bill_line.quantity, order_line.product_qty,
+                              precision_digits=precision("Product Unit")) == 0
+            and float_compare(bill_line.price_unit, order_line.price_unit,
+                              precision_digits=precision("Product Price")) == 0
+            and float_compare(bill_line.discount, order_line.discount,
+                              precision_digits=precision("Discount")) == 0
+            and bill_line.tax_ids == order_line.tax_ids)
+
+
+def bill_candidate(bill, headers, operation: str, *, expected_state: str) -> BillCandidate:
+    """Check the bill against its PO and derive the verifier context, refusing on the first mismatch."""
+    def refuse(reason):
+        guard.reject(operation, reason, headers=headers)
+
+    if bill.move_type != "in_invoice":
+        refuse("unsupported_move_type")
+    if bill.state != expected_state:
+        refuse("unsupported_bill_state")
+    bill_line = bill.invoice_line_ids.filtered(lambda line: line.display_type == "product")
+    if len(bill_line) != 1 or not bill_line.purchase_line_id:
+        refuse("bill_purchase_line_missing")
+    order_line = bill_line.purchase_line_id
+    order = order_line.order_id
+    if order.state == "cancel":
+        refuse("purchase_order_cancelled")
+    if not order.partner_id.ref:
+        refuse("vendor_reference_missing")
+    # Several partners share a vendor ref; only the records themselves identify the vendor.
+    if bill.commercial_partner_id != order.partner_id.commercial_partner_id:
+        refuse("bill_vendor_mismatch")
+    if bill.company_id != order.company_id:
+        refuse("bill_company_mismatch")
+    if bill.currency_id != order.currency_id:
+        refuse("bill_currency_mismatch")
+    if (not _line_matches(bill_line, order_line)
+            or bill.currency_id.compare_amounts(bill.amount_total, order.amount_total) != 0):
+        refuse("bill_po_mismatch")
+    try:
+        bill_binding_from_chain(headers.chain)
+    except ProfileError:
+        refuse("bill_binding_missing")
+    try:
+        baseline = baseline_from_chain(headers.chain)
+        increase = price_increase_pct(order_line.price_unit, baseline.original_price)
+    except ProfileError:
+        refuse("invalid_authorization_context")
+    context = {
+        "vendorRef": order.partner_id.ref,
+        "amount": bill.amount_total,
+        "priceIncreasePct": increase,
+        "authorizationContext": {
+            "poId": order.name, "lineId": str(order_line.id),
+            "originalPrice": baseline.original_price, "currency": order.currency_id.name,
+        },
+        "billId": str(bill.id),
+    }
+    return BillCandidate(bill, order_line, context, bill_snapshot(bill))
