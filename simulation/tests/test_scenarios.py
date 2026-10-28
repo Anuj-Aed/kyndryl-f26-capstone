@@ -1,13 +1,16 @@
 import io
 import json
+import os
 import stat
 import tempfile
-import time
+import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from simulation.clients import IntegrationError, LiveBackend
+from simulation.events import Events
 from simulation.run import main
 from simulation.tests.support import ServiceDouble
 
@@ -28,17 +31,23 @@ class ScenarioTests(unittest.TestCase):
         backend = ServiceDouble()
         code, directory = self.run_case(backend, "--suite", "full")
         self.assertEqual(code, 0, self.stream.getvalue())
-        summary = json.loads((directory / "summary.json").read_text())
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual(summary["passed"], 8)
         self.assertEqual(len(backend.bindings), 8)
         self.assertTrue((directory / "results.csv").exists())
         self.assertEqual(len(list((directory / "evidence").glob("*.json"))), 8)
         self.assertIn("S08", self.stream.getvalue())
         self.assertNotIn("eyJ", self.stream.getvalue())
-        self.assertNotIn("test-only-procurement", (directory / "events.jsonl").read_text())
-        for path in (directory / "private").glob("*.json"):
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE((directory / "private").stat().st_mode), 0o700)
+        self.assertNotIn("test-only-procurement", (directory / "events.jsonl").read_text(encoding="utf-8"))
+        private_files = list((directory / "private").glob("*.json"))
+        self.assertEqual(len(private_files), 8)
+        for path in private_files:
+            self.assertIn("root", json.loads(path.read_text(encoding="utf-8")))
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        # Windows inherits NTFS ACLs; chmod does not implement Unix owner bits.
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE((directory / "private").stat().st_mode), 0o700)
         self.assertTrue(all("expectations" not in request for request in backend.requests))
 
     def test_both_receivers_see_same_bytes_after_buyer_denial(self):
@@ -74,7 +83,7 @@ class ScenarioTests(unittest.TestCase):
                 return {"decisions": []}
         code, directory = self.run_case(NoEvidence(), "--scenario", "S01")
         self.assertEqual(code, 1)
-        self.assertIn("exactly one native logical decision", (directory / "results.csv").read_text())
+        self.assertIn("exactly one native logical decision", (directory / "results.csv").read_text(encoding="utf-8"))
 
     def test_permit_with_rollback_stops_downstream_tasks(self):
         class Rollback(ServiceDouble):
@@ -126,18 +135,31 @@ class ScenarioTests(unittest.TestCase):
         self.assertTrue(backend.start_visible)
 
     def test_slow_service_emits_wait_while_action_is_in_flight(self):
+        observed_wait = threading.Event()
+        emit = Events.emit
+
+        def observe(events, scenario, role, status, message, **fields):
+            emit(events, scenario, role, status, message, **fields)
+            if status == "WAIT":
+                observed_wait.set()
+
         class Slow(ServiceDouble):
             delayed = False
             def perform(self, *args):
                 if not self.delayed:
                     self.delayed = True
-                    time.sleep(2.1)
+                    if not observed_wait.wait(timeout=10):
+                        raise AssertionError("WAIT was not emitted while the request was in flight")
                 return super().perform(*args)
-        code, directory = self.run_case(Slow(), "--scenario", "S01")
+        with patch.object(Events, "emit", observe):
+            code, directory = self.run_case(Slow(), "--scenario", "S01")
         self.assertEqual(code, 0)
-        events = [json.loads(line) for line in (directory / "events.jsonl").read_text().splitlines()]
+        events = [json.loads(line) for line in (directory / "events.jsonl").read_text(encoding="utf-8").splitlines()]
         statuses = [e["status"] for e in events if e.get("checkpoint") == "amend"]
-        self.assertEqual(statuses, ["START", "WAIT", "PERMIT"])
+        self.assertEqual(statuses[0], "START")
+        self.assertEqual(statuses[-1], "PERMIT")
+        self.assertGreaterEqual(len(statuses[1:-1]), 1)
+        self.assertTrue(all(status == "WAIT" for status in statuses[1:-1]))
 
     def test_second_business_payment_fails_even_with_one_native_decision(self):
         class DuplicatePayment(ServiceDouble):

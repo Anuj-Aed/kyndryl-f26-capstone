@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import json
 import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -58,8 +59,8 @@ class Dataset:
         for name, header in SCHEMAS.items():
             path = self.root / (name + ".csv")
             try:
-                raw = path.read_bytes()
-                with path.open(encoding="utf-8", newline="") as stream:
+                # Excel/Windows editors commonly save UTF-8 with a BOM and CRLF.
+                with path.open(encoding="utf-8-sig", newline="") as stream:
                     reader = csv.DictReader(stream, strict=True)
                     if reader.fieldnames != header.split(","):
                         raise FixtureError(f"{name}: incorrect CSV header")
@@ -81,7 +82,9 @@ class Dataset:
             if len(set(keys)) != len(keys):
                 raise FixtureError(f"{name}: duplicate primary key")
             self.tables[name] = rows
-            digest.update(name.encode() + b"\0" + raw + b"\0")
+            # Identify the parsed data, independent of checkout/editor line endings.
+            canonical = json.dumps(rows, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            digest.update(name.encode("utf-8") + b"\0" + canonical + b"\0")
         self.digest = digest.hexdigest()
         self._validate()
 
@@ -189,15 +192,16 @@ class Dataset:
 
 
 def main(argv=None):
+    from simulation.events import print_progress
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     args = parser.parse_args(argv)
     try:
         data = Dataset(args.data)
     except (FixtureError, ValueError) as exc:
-        print(f"INVALID: {exc}", flush=True)
+        print_progress(f"INVALID: {exc}")
         return 1
-    print(f"VALID: {len(SCHEMAS)} CSV files, {len(data.scenarios)} scenarios; sha256={data.digest}", flush=True)
+    print_progress(f"VALID: {len(SCHEMAS)} CSV files, {len(data.scenarios)} scenarios; sha256={data.digest}")
     return 0
 
 

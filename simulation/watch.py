@@ -9,6 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from simulation.events import print_progress
+
 
 def start(directory: Path, port=0):
     class Handler(BaseHTTPRequestHandler):
@@ -53,7 +55,7 @@ def main(argv=None):
     if not args.directory.is_dir():
         parser.error("run directory does not exist")
     server = start(args.directory, args.port)
-    print(f"Timeline: http://127.0.0.1:{server.server_port} — Ctrl+C to close", flush=True)
+    print_progress(f"Timeline: http://127.0.0.1:{server.server_port} — Ctrl+C to close")
     try:
         threading.Event().wait()
     except KeyboardInterrupt:

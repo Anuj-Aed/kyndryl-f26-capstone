@@ -10,6 +10,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+def print_progress(message: str, stream=None):
+    """Keep strict legacy Windows consoles/pipes from aborting a company task.
+
+    Preserve Unicode in UTF-8 files and capable terminals. Only the console's
+    unrepresentable characters are escaped; do not reconfigure global stdout.
+    """
+    target = stream if stream is not None else sys.stdout
+    encoding = getattr(target, "encoding", None)
+    if encoding:
+        message = message.encode(encoding, errors="backslashreplace").decode(encoding)
+    print(message, file=target, flush=True)
+
+
 def private_json(path: Path, value):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -47,7 +60,7 @@ class Events:
             if self.colors and color:
                 label = f"\033[{color}m{label}\033[0m"
             ids = "".join(f" {key}={fields[key]}" for key in ("decision_id", "audit_record_id") if fields.get(key))
-            print(f"{stamp} +{event['elapsed_seconds']:6.1f}s [{scenario or 'RUN':>3}] {role:<23} {label} {message}{ids}", file=self.stream, flush=True)
+            print_progress(f"{stamp} +{event['elapsed_seconds']:6.1f}s [{scenario or 'RUN':>3}] {role:<23} {label} {message}{ids}", self.stream)
 
     def close(self):
         self._file.close()

@@ -15,7 +15,7 @@ from portauth_chain.profiles import d1_claims
 
 from simulation.buyer import accounts_payable, coordinator, payments, procurement
 from simulation.clients import IntegrationError, LiveBackend
-from simulation.events import Events, private_json
+from simulation.events import Events, print_progress, private_json
 from simulation.report import evaluate, write_report
 from simulation.seed import prepare
 from simulation.supplier import receivables, sales
@@ -146,6 +146,8 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
         parser.error("pace must be between 0 and 5 seconds")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.run_id):
         parser.error("run ID must be 1–64 letters/digits/underscores/hyphens")
+    if re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", args.run_id, re.IGNORECASE):
+        parser.error("run ID cannot be a reserved Windows device name")
     try:
         data = Dataset(args.data)
         selected = [args.scenario] if args.scenario else (list(data.scenarios) if args.suite == "full" else ["S01", "S02", "S03", "S04"])
@@ -155,7 +157,7 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
         directory = args.output / args.run_id
         directory.mkdir(mode=0o700)
     except (FixtureError, OSError) as exc:
-        print(f"Cannot start simulation: {exc}", file=stream, flush=True)
+        print_progress(f"Cannot start simulation: {exc}", stream)
         return 2
     events = Events(directory, stream)
     server = None

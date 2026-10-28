@@ -21,6 +21,8 @@ preflight exits with code 2 before creating company records.
 ## Run
 
 From the repository root, install the existing `requirements.txt` dependencies.
+On macOS, use the `python3` commands below. On Windows, use `python` (or your
+virtual environment's `.venv\Scripts\python.exe`); module arguments are identical.
 
 ```bash
 # Validate CSVs without contacting services or changing company data.
@@ -40,6 +42,29 @@ python3 -m simulation.run --suite full
 python3 -m simulation.run --scenario S02 --watch --pace 2
 ```
 
+Windows PowerShell setup, after completing the WBS stack and bridge:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# Import the generated keys.env as data; do not source its Bash syntax.
+Get-Content -LiteralPath .portauth/keys.env | ForEach-Object {
+    if ($_ -match "^export (PORTAUTH_KEY_[A-Z_]+)='([A-Za-z0-9_-]+)'$") {
+        Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2]
+    } else {
+        throw "Unexpected line in keys.env"
+    }
+}
+$env:PORTAUTH_SIMULATION_BRIDGE = "your_wbs_package.simulation_bridge"
+.venv\Scripts\python.exe -m simulation.validate
+.venv\Scripts\python.exe -m simulation.run --suite demo --watch --pace 1
+```
+
+These commands do not require PowerShell script activation or an execution-policy
+change. Alternatively, use Git Bash for the Bash `source` example above. WBS
+Docker setup remains separate from this portable Python runner.
+
 `--watch` prints a localhost URL, normally `http://127.0.0.1:8765`. Open it
 before the first action. The timeline refreshes every half second and shows
 company/role, action, elapsed time, permits/denials, native IDs, and persisted
@@ -53,6 +78,10 @@ work are explicit. Colors require a terminal and respect `NO_COLOR`.
 `--pace 0..5` adds an optional presentation pause before each action without
 changing credentials or clocks. Live service response time is reported
 separately from that pause.
+
+Legacy Windows consoles and redirected output may use a limited encoding.
+Characters that encoding cannot represent are escaped in console output only;
+UTF-8 events, reports, and the browser retain the original Unicode text.
 
 The browser server binds only to localhost and serves only its HTML and public
 events. It cannot serve API keys, native evidence exports, or arbitrary files.
@@ -79,6 +108,8 @@ unpaid. There is no real bank transaction.
 
 Data in `data/shared`, `data/buyer`, and `data/supplier` uses decimal strings,
 stable references, fictional contacts, zero tax/freight, and relative durations.
+UTF-8 CSVs with a BOM and Windows CRLF line endings are also supported. Dataset
+hashes identify the parsed rows, so BOM/line-ending changes alone keep the hash.
 Policy limits match the existing WBS credential profiles. Actors and the seed
 bridge never receive the expectations table.
 
@@ -92,11 +123,14 @@ Each run creates `.portauth/simulation/<timestamp-and-random-id>/` with:
 - `private/<case>.json`: actual record mapping, root, role API keys.
 - `evidence/<case>.json`: native decision/attempt/audit export.
 
-Directories use mode 700 and files mode 600. The default output is already
-gitignored. If using `--output` elsewhere, keep it out of source control:
+On macOS/Linux, directories use mode 700 and files mode 600. Windows inherits
+the parent directory's NTFS permissions; Unix mode bits do not set Windows ACLs,
+so use a directory under your own user profile for runtime credentials.
+The default output is already gitignored. If using `--output` elsewhere, keep it out of source control:
 native W8 exports can contain credential chains.
 
-`--run-id` must name an unused namespace. A previous run is never reseeded or
+`--run-id` must name an unused namespace and cannot be a Windows device name
+such as `CON`, `NUL`, or `COM1`, on any platform. A previous run is never reseeded or
 given a fresh price baseline. No shared database volumes or canonical seed
 records are deleted. A timeout can have committed: the scenario stops and
 retains its key/evidence instead of issuing another financial action.
@@ -129,5 +163,9 @@ transport; timeline tests run a real localhost server. They do not claim live
 Odoo/Brenner acceptance. The live entry point is explicitly invoked rather
 than auto-skipped or presented as an offline success.
 
-Simulation CI validates fixtures and contracts on Python 3.10 and 3.12. The
-existing WBS CI remains responsible for full-stack acceptance and benchmarks.
+Simulation CI runs fixture validation, simulation contracts, and the existing
+Python regression suite on Windows, macOS, and Linux with Python 3.10 and 3.12.
+Windows file-locking and legacy-console regressions are covered explicitly;
+exact Unix permission assertions run only where those permissions exist. The
+existing WBS CI remains responsible for Linux Docker full-stack acceptance
+and benchmarks; this matrix does not claim Windows/macOS live Docker acceptance.
