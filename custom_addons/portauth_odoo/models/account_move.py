@@ -20,6 +20,14 @@ class AccountMove(models.Model):
             self.env, operation=OPERATION, resource=finance_guard.bill_resource(self),
             fingerprint_data={"billId": str(self.id)}, action=lambda: self._portauth_post(headers))
 
+    def _post(self, soft=True):
+        # action_post is the agents' only authorized posting route. Other public
+        # routes (action_validate_moves_with_confirmation, validate.account.move)
+        # reach this method outside the window opened after verification.
+        if ingress.is_agent(self.env.user) and not finance_guard.in_authorized_mutation():
+            guard.reject(OPERATION, "unsupported_post_route", headers=ingress.current())
+        return super()._post(soft=soft)
+
     def _portauth_post(self, headers):
         with self.env.cr.savepoint():
             self.check_access("write")

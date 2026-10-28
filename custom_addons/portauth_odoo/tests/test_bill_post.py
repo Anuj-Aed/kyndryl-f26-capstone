@@ -215,3 +215,35 @@ class TestBillPost(FinanceCase):
         bill.invalidate_recordset()
         self.assertEqual(bill.state, "posted")
         self.assertEqual(self.verifier_calls, [])
+
+    def test_confirmation_route_refused_for_agent(self):
+        bill = self.scenario.bill
+        response = self.call("ap", "account.move", "action_validate_moves_with_confirmation", {"ids": [bill.id]},
+                             "confirm-route", chain=self.chain(self.scenario, leaf="d2"))
+        self.assert_denied(response, "unsupported_post_route")
+        self.assertEqual(self.verifier_calls, [])
+        self.assert_draft(bill)
+
+    def test_validate_wizard_route_refused_for_agent(self):
+        bill = self.scenario.bill
+        chain = self.chain(self.scenario, leaf="d2")
+        created = self.call("ap", "validate.account.move", "create",
+                            {"vals_list": [{"move_ids": [Command.set(bill.ids)]}]}, "wizard-route:create", chain=chain)
+        if created.status_code == 200:
+            ids = created.json()
+            response = self.call("ap", "validate.account.move", "validate_move",
+                                 {"ids": ids if isinstance(ids, list) else [ids]}, "wizard-route", chain=chain)
+            self.assert_denied(response, "unsupported_post_route")
+        else:
+            # A later guard may refuse the wizard itself; the bill must still stay draft.
+            self.assertEqual(created.status_code, 403, created.text)
+        self.assertEqual(self.verifier_calls, [])
+        self.assert_draft(bill)
+
+    def test_human_confirmation_route_unaffected(self):
+        bill = self.scenario.bill
+        response = self.call("human", "account.move", "action_validate_moves_with_confirmation", {"ids": [bill.id]})
+        self.assertEqual(response.status_code, 200, response.text)
+        bill.invalidate_recordset()
+        self.assertEqual(bill.state, "posted")
+        self.assertEqual(self.verifier_calls, [])
