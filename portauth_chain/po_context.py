@@ -132,6 +132,36 @@ def bill_binding_from_chain(chain: tuple[str, ...] | list[str]) -> str:
     return value
 
 
+PAYMENT_WINDOW_SECONDS = 1800
+
+
+def payment_scope_from_chain(chain: tuple[str, ...] | list[str]) -> tuple[str, ...]:
+    """The journal codes a d3-shaped leaf allows; never an authorization decision.
+
+    The leaf must carry exactly one journalCode list and live at most 30 minutes,
+    so a payment is always bound by the payment credential's own restrictions.
+    """
+    try:
+        if not isinstance(chain, (tuple, list)) or not chain:
+            raise ProfileError("missing credential chain")
+        claims = _claims(chain[-1])
+        matches = [c for c in claims["constraints"] if c.get("field") == "journalCode"]
+        if len(matches) != 1 or matches[0].get("type") != "EnumeratedListConstraint":
+            raise ProfileError("missing or ambiguous journal scope")
+        allowed = matches[0].get("allowed")
+        if not isinstance(allowed, list) or not allowed or not all(isinstance(code, str) for code in allowed):
+            raise ProfileError("invalid journal scope")
+        issued, expires = claims["iat"], claims["exp"]
+        if any(isinstance(value, bool) or not isinstance(value, int) for value in (issued, expires)):
+            raise ProfileError("invalid credential lifetime")
+        if expires - issued > PAYMENT_WINDOW_SECONDS:
+            raise ProfileError("credential outlives the payment window")
+        return tuple(allowed)
+    except (ProfileError, KeyError, TypeError, ValueError, UnicodeError, RecursionError, binascii.Error):
+        # One fixed message; credentials and their contents must never leak into an exception.
+        raise ProfileError("missing or malformed payment scope") from None
+
+
 def price_increase_pct(proposed_price: object, original_price: object) -> float:
     proposed = number(proposed_price)
     original = number(original_price, positive=True)

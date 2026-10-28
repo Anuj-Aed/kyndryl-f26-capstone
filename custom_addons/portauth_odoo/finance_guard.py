@@ -1,9 +1,13 @@
 """Receiver-side derivation shared by the guarded vendor-bill methods.
 
-Everything the verifier sees is read from the bill, its linked PO line and the
-signed baseline; RPC arguments and context never contribute. PO, line and bill
-IDs are not compared with the credential here: PortAuth compares the derived
-values with the signed ones.
+Everything the verifier sees is read from loaded records and the signed
+baseline. For a bill post these are the bill and its linked PO line. For a
+payment, the wizard's amount and journal were set by the request in an earlier,
+unguarded wizard create or write; the adapter reads them from the wizard record
+and checks them against the bill before the verifier sees them. The guarded
+call's own RPC context is cut down to TRUSTED_CONTEXT_KEYS and never
+contributes. PO, line and bill IDs are not compared with the credential here:
+PortAuth compares the derived values with the signed ones.
 """
 
 import contextvars
@@ -13,13 +17,19 @@ from typing import Any, Callable
 
 from odoo.tools import float_compare
 
-from portauth_chain.po_context import ProfileError, baseline_from_chain, bill_binding_from_chain, price_increase_pct
+from portauth_chain.po_context import (
+    ProfileError, baseline_from_chain, bill_binding_from_chain, payment_scope_from_chain, price_increase_pct,
+)
 
 from . import guard, ingress
 from .finance_seed import decimal_string
 
 POST_OPERATION = "vendor_bill:post"
 PAY_OPERATION = "vendor_payment:register"
+# The agent entry points keep only these request context keys, so no RPC context
+# flag (abnormal-invoice, deprecation, reversal, redirect or sync switches)
+# reaches the guarded post or payment.
+TRUSTED_CONTEXT_KEYS = ("lang", "tz", "allowed_company_ids")
 
 # Server code sets this only around the ORM call it has just authorized; no RPC input reaches it.
 _authorized_mutation = contextvars.ContextVar("portauth_authorized_mutation", default=False)
@@ -44,6 +54,24 @@ def authorized_mutation():
 
 def in_authorized_mutation() -> bool:
     return _authorized_mutation.get()
+
+
+def with_trusted_context(records):
+    """`records` with the request context replaced by its TRUSTED_CONTEXT_KEYS entries."""
+    context = records.env.context
+    return records.with_context({key: context[key] for key in TRUSTED_CONTEXT_KEYS if key in context})
+
+
+def require_payment_scope(headers) -> None:
+    """Refuse a payment unless the leaf is d3-shaped (journal list, 30-minute lifetime).
+
+    d2 also holds vendor_payment:register and the engine checks only the leaf, so
+    without this a d2 leaf would pay outside d3's cap, journal and window.
+    """
+    try:
+        payment_scope_from_chain(headers.chain)
+    except ProfileError:
+        guard.reject(PAY_OPERATION, "payment_scope_missing", headers=headers)
 
 
 def execute(env, *, operation: str, resource: str, fingerprint_data: dict, action: Callable[[], Any]) -> Any:
@@ -94,6 +122,8 @@ def payment_fingerprint(wizard) -> dict:
         "currency": currency.name,
         "partnerId": wizard.partner_id.id,
         "paymentDate": wizard.payment_date.isoformat() if wizard.payment_date else None,
+        "partnerBankId": wizard.partner_bank_id.id or False,
+        "paymentMethodLineId": wizard.payment_method_line_id.id,
     }
 
 

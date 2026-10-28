@@ -188,6 +188,12 @@ class TestFinanceScenario(TransactionCase):
         state = self.Scenario.scenario_state("ns-one")
         self.assertEqual((state["po_unit_price"], state["product_ref"]), ("52.45", "KEYBOARD-ERGONOMIC"))
 
+    def test_decimal_string_never_returns_negative_zero(self):
+        for value in (-0.0, -0.001, "-0.00", 0.0):
+            with self.subTest(value=value):
+                self.assertEqual(finance_seed.decimal_string(value, 2), "0.00")
+        self.assertEqual(finance_seed.decimal_string(-0.01, 2), "-0.01")
+
     def test_state_rejects_unmapped_product_or_cancelled_bill(self):
         binding = self.prepare("ns-one")
         _order, line, _bill = self.records(binding)

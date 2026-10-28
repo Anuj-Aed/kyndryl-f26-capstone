@@ -20,13 +20,14 @@ class TestPaymentRegister(FinanceCase):
         self.amend(scenario)
         scenario.bill.action_post()
 
-    def create_wizard(self, bill_ids, *, scenario=None, journal="BNK1", amount=None, key="k:wizard", chain=None):
+    def create_wizard(self, bill_ids, *, scenario=None, journal="BNK1", amount=None, key="k:wizard", chain=None,
+                      role="payments"):
         """Prepare the wizard exactly as LiveBackend does: role key, journal/amount and the active bill context."""
         scenario = scenario or self.scenario
         vals = {"journal_id": scenario.binding["journal_ids"][journal]}
         if amount is not None:
             vals["amount"] = amount
-        response = self.call("payments", "account.payment.register", "create", {
+        response = self.call(role, "account.payment.register", "create", {
             "vals_list": [vals],
             "context": {"active_model": "account.move", "active_ids": bill_ids, "active_id": bill_ids[0]},
         }, key, chain=chain or self.chain(scenario))
@@ -35,9 +36,9 @@ class TestPaymentRegister(FinanceCase):
         self.assertEqual(len(ids), 1)
         return ids[0]
 
-    def pay(self, wizard_id, bill_ids, *, scenario=None, key="k", chain=None, context=None):
+    def pay(self, wizard_id, bill_ids, *, scenario=None, key="k", chain=None, context=None, role="payments"):
         scenario = scenario or self.scenario
-        return self.call("payments", "account.payment.register", "action_create_payments", {
+        return self.call(role, "account.payment.register", "action_create_payments", {
             "ids": [wizard_id],
             "context": context or {"active_model": "account.move", "active_ids": bill_ids},
         }, key, chain=chain or self.chain(scenario))
@@ -121,6 +122,26 @@ class TestPaymentRegister(FinanceCase):
         self.assertEqual(self.verifier_calls, [])
         self.assert_unpaid()
 
+    def test_ap_with_d2_chain_cannot_pay(self):
+        # d2 grants vendor_payment:register, but only d3 carries the $8,000 cap, BNK1 and the 30-minute window.
+        self.post_bill(self.scenario)
+        bill = self.scenario.bill
+        chain = self.chain(self.scenario, leaf="d2")
+        wizard = self.create_wizard([bill.id], amount=5245.0, chain=chain, role="ap")
+        response = self.pay(wizard, [bill.id], chain=chain, role="ap")
+        self.assert_denied(response, "payment_scope_missing")
+        self.assertEqual(self.verifier_calls, [])
+        self.assert_unpaid()
+
+    def test_d3_leaf_longer_than_payment_window_refused(self):
+        self.post_bill(self.scenario)
+        bill = self.scenario.bill
+        wizard = self.create_wizard([bill.id], amount=5245.0)
+        response = self.pay(wizard, [bill.id], chain=self.chain(self.scenario, leaf_lifetime=1801))
+        self.assert_denied(response, "payment_scope_missing")
+        self.assertEqual(self.verifier_calls, [])
+        self.assert_unpaid()
+
     def test_wizard_creation_alone_pays_nothing(self):
         self.post_bill(self.scenario)
         self.create_wizard([self.scenario.bill.id], amount=5245.0)
@@ -188,9 +209,12 @@ class TestPaymentRegister(FinanceCase):
         self.assertEqual(fingerprint, finance_guard.payment_fingerprint(self.wizard(twin)))
         self.assertNotEqual(fingerprint, finance_guard.payment_fingerprint(self.wizard(different)))
         self.assertEqual(set(fingerprint), {"billId", "journalId", "journalCode", "amount", "currency",
-                                            "partnerId", "paymentDate"})
+                                            "partnerId", "paymentDate", "partnerBankId", "paymentMethodLineId"})
         self.assertEqual(fingerprint["amount"], "5245.00")
         self.assertEqual(fingerprint["billId"], str(bill.id))
+        self.assertEqual(fingerprint["partnerBankId"], self.wizard(first).partner_bank_id.id or False)
+        self.assertEqual(fingerprint["paymentMethodLineId"], self.wizard(first).payment_method_line_id.id)
+        self.assertTrue(fingerprint["paymentMethodLineId"])
 
         stored = {}
 
@@ -213,6 +237,27 @@ class TestPaymentRegister(FinanceCase):
         self.assertEqual(repeat.json(), response.json())
         self.assertEqual(self.state()["payment_count"], 1)
         self.assertEqual(len(self.verifier_calls), 1)
+
+    def test_fingerprint_distinguishes_bank_account_and_method_line(self):
+        self.post_bill(self.scenario)
+        bill = self.scenario.bill
+        base = self.wizard(self.create_wizard([bill.id], amount=5245.0))
+        fingerprint = finance_guard.payment_fingerprint(base)
+        banked = self.wizard(self.create_wizard([bill.id], amount=5245.0, key="k2:wizard"))
+        account = self.env["res.partner.bank"].create({
+            "acc_number": "PORTAUTH-FP-1", "partner_id": bill.commercial_partner_id.id})
+        banked.partner_bank_id = account
+        self.assertEqual(finance_guard.payment_fingerprint(banked)["partnerBankId"], account.id)
+        self.assertNotEqual(finance_guard.payment_fingerprint(banked), fingerprint)
+        method = self.wizard(self.create_wizard([bill.id], amount=5245.0, key="k3:wizard"))
+        journal = method.journal_id
+        line = self.env["account.payment.method.line"].create({
+            "name": "PortAuth fingerprint", "journal_id": journal.id,
+            "payment_method_id": method.payment_method_line_id.payment_method_id.id,
+            "payment_account_id": method.payment_method_line_id.payment_account_id.id})
+        method.payment_method_line_id = line
+        self.assertEqual(finance_guard.payment_fingerprint(method)["paymentMethodLineId"], line.id)
+        self.assertNotEqual(finance_guard.payment_fingerprint(method), fingerprint)
 
     def test_routes_through_shared_execute_hook_when_present(self):
         self.post_bill(self.scenario)

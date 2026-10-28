@@ -3,9 +3,6 @@ from odoo import api, models
 from .. import finance_guard, finance_seed, guard, ingress
 
 OPERATION = finance_guard.PAY_OPERATION
-# The agent path keeps only these request context keys, so no RPC context flag
-# (redirect, sync or validity switches) reaches the guarded payment.
-TRUSTED_CONTEXT_KEYS = ("lang", "tz", "allowed_company_ids")
 
 
 class AccountPaymentRegister(models.TransientModel):
@@ -18,8 +15,7 @@ class AccountPaymentRegister(models.TransientModel):
         headers = guard.request_headers(OPERATION)
         if len(self) != 1 or len(self.line_ids.move_id) != 1:
             guard.reject(OPERATION, "unsupported_payment_batch", headers=headers)
-        wizard = self.with_context({key: self.env.context[key] for key in TRUSTED_CONTEXT_KEYS
-                                    if key in self.env.context})
+        wizard = finance_guard.with_trusted_context(self)
         bill = wizard.line_ids.move_id
         # The target identity is derived without checking payment state, so an
         # identical completed payment reaches the replay check instead of a refusal.
@@ -36,6 +32,7 @@ class AccountPaymentRegister(models.TransientModel):
             self.check_access("write")
             finance_guard.lock_bill(bill)
             candidate = finance_guard.bill_candidate(bill, headers, OPERATION, expected_state="posted")
+            finance_guard.require_payment_scope(headers)
             currency, journal, vendor = bill.currency_id, self.journal_id, bill.commercial_partner_id
             if bill.payment_state != "not_paid":
                 refuse("bill_already_paid")
@@ -159,6 +156,24 @@ class AccountPartialReconcile(models.Model):
 
 class AccountFullReconcile(models.Model):
     _inherit = "account.full.reconcile"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().create(vals_list)
+
+    def write(self, vals):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().write(vals)
+
+    def unlink(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().unlink()
+
+
+class AccountPaymentMethodLine(models.Model):
+    # A method line sets the outstanding account an authorized payment books to.
+    _inherit = "account.payment.method.line"
 
     @api.model_create_multi
     def create(self, vals_list):

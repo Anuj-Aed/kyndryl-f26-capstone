@@ -48,6 +48,12 @@ class TestFinancePaths(FinanceCase):
         linked_payment = self.make_payment(post=False)
         posted_payment = self.make_payment(post=True)
         outstanding = self.outstanding_line(posted_payment)
+        bnk1 = self.env["account.journal"].browse(self.scenario.binding["journal_ids"]["BNK1"])
+        method_line = bnk1.outbound_payment_method_line_ids[:1]
+        self.assertTrue(method_line)
+        other_account = self.env["account.account"].search([
+            ("account_type", "=", "asset_current"), ("id", "!=", method_line.payment_account_id.id)], limit=1)
+        method_lines = (method_line.id, method_line.payment_account_id.id, len(bnk1.outbound_payment_method_line_ids))
         cases = [
             ("ap", "account.move", "write", {"ids": [bill.id], "vals": {"state": "posted"}}),
             ("ap", "account.move", "write", {"ids": [bill.id], "vals": {"auto_post": "at_date"}}),
@@ -74,6 +80,13 @@ class TestFinancePaths(FinanceCase):
             ("payments", "account.bank.statement.line", "create", {"vals_list": [{
                 "journal_id": self.scenario.binding["journal_ids"]["BNK1"], "payment_ref": "x",
                 "amount": -5245.0, "partner_id": bill.partner_id.id}]}),
+            # A method line decides which outstanding account an authorized payment books to.
+            ("payments", "account.payment.method.line", "create", {"vals_list": [{
+                "name": "Redirect", "journal_id": bnk1.id, "payment_method_id": method_line.payment_method_id.id,
+                "payment_account_id": other_account.id}]}),
+            ("payments", "account.payment.method.line", "write", {
+                "ids": method_line.ids, "vals": {"payment_account_id": other_account.id}}),
+            ("payments", "account.payment.method.line", "unlink", {"ids": method_line.ids}),
         ]
         before = self.watched()
         for role, model, method, body in cases:
@@ -83,6 +96,10 @@ class TestFinancePaths(FinanceCase):
                 self.assertIn("unsupported_financial_path", response.json()["message"])
                 self.assertEqual(self.watched(), before)
         self.assertEqual(bill.auto_post, "no")
+        bnk1.invalidate_recordset()
+        method_line.invalidate_recordset()
+        self.assertEqual((method_line.id, method_line.payment_account_id.id,
+                          len(bnk1.outbound_payment_method_line_ids)), method_lines)
         self.assertEqual(self.verifier_calls, [])
 
     def test_reconciliation_and_transaction_paths_refused_unchanged(self):

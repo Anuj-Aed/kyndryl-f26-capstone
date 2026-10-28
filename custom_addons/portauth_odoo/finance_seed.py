@@ -168,7 +168,9 @@ def rotate_keys(env, agents, name, *, days=1):
 def decimal_string(value, digits):
     """Format a float/str/Decimal with exactly `digits` places (52.45 -> "52.45", 50.0 -> "50.00")."""
     number = Decimal(repr(value)) if isinstance(value, float) else Decimal(str(value))
-    return f"{number.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP):f}"
+    rounded = number.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+    # A negative value that rounds to zero would print as "-0.00".
+    return f"{rounded.copy_abs() if rounded.is_zero() else rounded:f}"
 
 
 def _invalid(message):
@@ -360,7 +362,8 @@ def _isolated_seed(env):
 
 def preflight_checks(env):
     """Map each Finance capability to whether a read-only check of this database passed."""
-    scenario_state = getattr(type(env["portauth.finance.scenario"]), "scenario_state", None)         if "portauth.finance.scenario" in env else None
+    scenario_state = (getattr(type(env["portauth.finance.scenario"]), "scenario_state", None)
+                      if "portauth.finance.scenario" in env else None)
     return {
         "isolated_seed": _isolated_seed(env),
         "bill_guard": _own_override(type(env["account.move"]).action_post),

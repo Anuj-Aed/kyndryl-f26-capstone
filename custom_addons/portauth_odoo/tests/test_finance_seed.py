@@ -20,7 +20,10 @@ class TestFinanceSeed(TransactionCase):
         result = self.Scenario.ensure_canonical()
         vendor = self.env["res.partner"].browse(result["vendor_id"])
         self.assertEqual(vendor.ref, "V-VENDOR")
-        self.assertEqual(self.env["res.partner"].search_count([("ref", "=", "V-VENDOR")]), 1)
+        # Scenario namespaces share the vendor reference; only the canonical vendor may carry it otherwise.
+        scenario_vendors = self.Scenario.search([]).po_id.partner_id
+        self.assertEqual(self.env["res.partner"].search_count(
+            [("ref", "=", "V-VENDOR"), ("id", "not in", scenario_vendors.ids)]), 1)
 
         self.assertEqual(set(result["product_ids"]), {"KEYBOARD-STANDARD", "KEYBOARD-ERGONOMIC"})
         for product in self.env["product.product"].browse(result["product_ids"].values()):

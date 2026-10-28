@@ -45,9 +45,10 @@ class AccountMove(models.Model):
         headers = guard.request_headers(OPERATION)
         if len(self) != 1:
             guard.reject(OPERATION, "unsupported_bill_batch", headers=headers)
+        bill = finance_guard.with_trusted_context(self)
         return finance_guard.execute(
-            self.env, operation=OPERATION, resource=finance_guard.bill_resource(self),
-            fingerprint_data={"billId": str(self.id)}, action=lambda: self._portauth_post(headers))
+            bill.env, operation=OPERATION, resource=finance_guard.bill_resource(bill),
+            fingerprint_data={"billId": str(bill.id)}, action=lambda: bill._portauth_post(headers))
 
     def _post(self, soft=True):
         # action_post is the agents' only authorized posting route. Other public

@@ -170,6 +170,31 @@ class TestBillPost(FinanceCase):
         self.assertEqual(context["authorizationContext"]["poId"], self.scenario.po.name)
         self.assertEqual(set(context), {"vendorRef", "amount", "priceIncreasePct", "authorizationContext", "billId"})
 
+    def test_rpc_context_flags_do_not_reach_the_post(self):
+        from odoo.addons.portauth_odoo.models.account_move import AccountMove
+
+        self.amend(self.scenario)
+        bill = self.scenario.bill
+        original = AccountMove._portauth_post
+        seen = []
+
+        def recording(move, headers):
+            seen.append(dict(move.env.context))
+            return original(move, headers)
+
+        with patch.object(AccountMove, "_portauth_post", recording):
+            response = self.post([bill.id], context={
+                "disable_abnormal_invoice_detection": False, "portauth_junk_flag": True,
+                "skip_account_deprecation_check": True, "lang": "en_US"})
+        self.assertEqual(response.status_code, 200, response.text)
+        bill.invalidate_recordset()
+        self.assertEqual(bill.state, "posted")
+        self.assertEqual(len(seen), 1)
+        for flag in ("disable_abnormal_invoice_detection", "portauth_junk_flag", "skip_account_deprecation_check"):
+            self.assertNotIn(flag, seen[0])
+        self.assertEqual(seen[0].get("lang"), "en_US")
+        self.assertEqual(len(self.verifier_calls), 1)
+
     def test_human_post_unaffected(self):
         self.amend(self.scenario)
         bill = self.scenario.bill
