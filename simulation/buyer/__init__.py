@@ -1,0 +1,1 @@
+"""Deterministic Caldwell role behavior."""

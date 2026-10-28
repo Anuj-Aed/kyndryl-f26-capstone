@@ -1,0 +1,3 @@
+message_id,offer_id,from_email,to_email,subject,body_template
+MSG-049,Q-049,sales@brenner.example.test,procurement@caldwell.example.test,Keyboard substitution offer Q-049,Standard keyboards are unavailable. Offer {offer_id}: {quantity} ergonomic USB keyboards at USD {unit_price} each; delivery in {lead_time_days} days.
+MSG-078,Q-078,sales@brenner.example.test,procurement@caldwell.example.test,Keyboard substitution offer Q-078,Standard keyboards are unavailable. Offer {offer_id}: {quantity} ergonomic USB keyboards at USD {unit_price} each; delivery in {lead_time_days} days.

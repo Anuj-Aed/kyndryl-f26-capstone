@@ -1,0 +1,3 @@
+offer_id,supplier_id,customer_ref,original_sku,substitute_sku,unit_price,currency,lead_time_days,valid_for_minutes
+Q-049,BRENNER,C-CALDWELL,BR-KB-100,BR-KB-200,52.45,USD,7,60
+Q-078,BRENNER,C-CALDWELL,BR-KB-100,BR-KB-200,53.90,USD,7,60

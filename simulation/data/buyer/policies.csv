@@ -1,0 +1,2 @@
+policy_id,vendor_ref,currency,action_cap,max_price_increase_pct,payment_cap,allowed_journal,payment_window_minutes,required_connection,required_language,required_size
+POLICY-1,V-VENDOR,USD,12000.00,5.00,8000.00,BNK1,30,USB,English,Full-size

@@ -145,6 +145,12 @@ Not done:
 
 ## Tests
 
+The [two-company simulation](simulation/README.md) supplies Caldwell/Brenner
+CSV fixtures, eight scripted scenarios, live terminal/browser progress, and
+native-evidence assertions. Validate its data with `python3 -m simulation.validate`
+and run its offline contracts with `python3 -m unittest discover -s simulation/tests -t . -v`.
+Live execution depends on completed WBS services and the documented seed/evidence bridge.
+
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
 ```

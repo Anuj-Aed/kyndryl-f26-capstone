@@ -1,0 +1,3 @@
+product_ref,supplier_sku,name,uom,layout,connection,color,language,size
+KEYBOARD-STANDARD,BR-KB-100,Standard keyboard,Units,Standard,USB,Black,English,Full-size
+KEYBOARD-ERGONOMIC,BR-KB-200,Ergonomic keyboard,Units,Ergonomic,USB,Black,English,Full-size
