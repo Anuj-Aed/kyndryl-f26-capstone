@@ -5,9 +5,10 @@ import unittest
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import urlopen
+from unittest.mock import call, patch
 
 from simulation.events import Events, private_json
-from simulation.watch import start
+from simulation.watch import start, wait_for_interrupt
 
 
 class TimelineTests(unittest.TestCase):
@@ -70,3 +71,10 @@ class TimelineTests(unittest.TestCase):
         private_json(path, {"passed": 2})
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"passed": 2})
         self.assertFalse(path.with_suffix(".json.tmp").exists())
+
+    def test_watch_uses_bounded_waits_until_keyboard_interrupt(self):
+        with patch("simulation.watch.threading.Event") as event:
+            event.return_value.wait.side_effect = [False, KeyboardInterrupt()]
+            with self.assertRaises(KeyboardInterrupt):
+                wait_for_interrupt()
+        self.assertEqual(event.return_value.wait.call_args_list, [call(timeout=0.5), call(timeout=0.5)])

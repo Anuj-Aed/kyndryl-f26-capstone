@@ -200,3 +200,14 @@ class ScenarioTests(unittest.TestCase):
         code, directory = self.run_case(ServiceDouble(), "--scenario", "S99")
         self.assertEqual(code, 2)
         self.assertFalse(directory.exists())
+
+    def test_watch_shutdown_keeps_success_exit_code_and_closes_log(self):
+        backend = ServiceDouble()
+        with patch("simulation.watch.wait_for_interrupt", side_effect=KeyboardInterrupt):
+            code, directory = self.run_case(backend, "--scenario", "S01", "--watch", "--port", "0")
+        self.assertEqual(code, 0, self.stream.getvalue())
+        # Windows cannot rename an open event log: this also checks shutdown ordering.
+        source = directory / "events.jsonl"
+        renamed = source.with_name("closed-events.jsonl")
+        source.rename(renamed)
+        self.assertTrue(renamed.is_file())

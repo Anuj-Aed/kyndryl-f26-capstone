@@ -63,8 +63,10 @@ class PortabilityTests(unittest.TestCase):
         self.assertIn("Cannot start simulation", text)
 
     def test_windows_device_names_rejected_on_every_platform(self):
+        before = set(self.directory.iterdir())
         for name in ("CON", "nul", "PRN", "aux", "COM1", "lpt9"):
             with self.subTest(name=name), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
                 main(["--output", str(self.directory), "--run-id", name])
             self.assertEqual(raised.exception.code, 2)
-            self.assertFalse((self.directory / name).exists())
+            # Do not stat a device alias on Windows: it may "exist" without a file.
+            self.assertEqual(set(self.directory.iterdir()), before)

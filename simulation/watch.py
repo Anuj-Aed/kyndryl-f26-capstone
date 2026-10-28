@@ -12,6 +12,14 @@ from urllib.parse import urlsplit
 from simulation.events import print_progress
 
 
+def wait_for_interrupt():
+    """Return to Python regularly so Ctrl+C is handled on Windows too."""
+    tick = threading.Event()
+    while True:
+        # An indefinite Event.wait can suppress SIGINT on Windows/Python 3.10.
+        tick.wait(timeout=0.5)
+
+
 def start(directory: Path, port=0):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -57,7 +65,7 @@ def main(argv=None):
     server = start(args.directory, args.port)
     print_progress(f"Timeline: http://127.0.0.1:{server.server_port} — Ctrl+C to close")
     try:
-        threading.Event().wait()
+        wait_for_interrupt()
     except KeyboardInterrupt:
         pass
     finally:

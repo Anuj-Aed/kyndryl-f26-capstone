@@ -6,7 +6,6 @@ import argparse
 import math
 import os
 import re
-import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -164,7 +163,7 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
     code = 2
     try:
         if args.watch:
-            from simulation.watch import start
+            from simulation.watch import start, wait_for_interrupt
             server = start(directory, args.port)
             events.emit("", "Live timeline", "INFO", f"Open http://127.0.0.1:{server.server_port} in a browser")
         code = run(data, selected, directory, backend or LiveBackend(environ=env), events, env, args.pace)
@@ -179,7 +178,7 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
         if server:
             events.emit("", "Live timeline", "INFO", "Timeline remains available; press Ctrl+C to close")
             try:
-                threading.Event().wait()
+                wait_for_interrupt()
             except KeyboardInterrupt:
                 pass
             server.shutdown()
