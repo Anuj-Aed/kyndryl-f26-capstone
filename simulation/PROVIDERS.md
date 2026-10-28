@@ -102,6 +102,20 @@ as specified in contract section 6. Person 1 calls it with the actual bill ID
 as a string, then uses the normal Wallet/Delegator. No production fallback
 constructs this missing profile. d3 retains its exact bill constraint.
 
+The bundled Finance implementation is `simulation.finance_provider`; set
+`PORTAUTH_SIMULATION_FINANCE_PROVIDER=simulation.finance_provider`. It calls
+the administrator-only `finance_preflight`, `prepare_scenario` and
+`scenario_state` methods of Odoo's `portauth.finance.scenario` model over
+JSON-2, with `PORTAUTH_ODOO_URL` (default `http://localhost:8069`),
+`PORTAUTH_ODOO_DATABASE` (default `portauth_test`) and
+`PORTAUTH_FINANCE_ADMIN_KEY` (required: the `setup_key` printed by
+`scripts/seed_canonical.py`; never a runtime role key). Its preflight first
+checks the exact-bill profile, then reports only the capabilities the server
+verified; `idempotent_payment` stays withheld until the guard's
+`execute_authorized` helper and the `portauth.decision` and `portauth.attempt`
+models are installed. Failures raise a bounded `IntegrationError` naming the
+method and HTTP status, never a response body.
+
 ## Evidence adapter (Person 3)
 
 ```python

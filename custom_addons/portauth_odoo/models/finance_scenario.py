@@ -1,5 +1,10 @@
+import os
+
+import odoo
 from odoo import api, fields, models
 from odoo.exceptions import AccessError
+
+from portauth_chain import profiles
 
 from .. import finance_seed
 
@@ -50,3 +55,15 @@ class PortAuthFinanceScenario(models.Model):
         self._require_admin()
         state = finance_seed.scenario_state(self.env, namespace)
         return {field: state[field] for field in STATE_FIELDS}
+
+    @api.readonly
+    @api.model
+    def finance_preflight(self):
+        self._require_admin()
+        checks = finance_seed.preflight_checks(self.env)
+        module = self.env["ir.module.module"].sudo().search([("name", "=", "portauth_odoo")], limit=1)
+        return {
+            "capabilities": sorted(name for name, passed in checks.items() if passed),
+            "audience": os.environ.get("PORTAUTH_EVALUATOR_ID", profiles.BUYER_AUDIENCE),
+            "versions": {"odoo": odoo.release.version, "portauth_odoo": module.latest_version or ""},
+        }

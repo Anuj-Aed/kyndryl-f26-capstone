@@ -14,6 +14,8 @@ from odoo.exceptions import UserError, ValidationError
 
 from portauth_chain.profiles import AGENTS
 
+from . import guard
+
 AGENT_LOGINS = {
     "coordinator": "portauth-coordinator",
     "procurement": "portauth-procurement",
@@ -319,4 +321,52 @@ def scenario_state(env, namespace):
         "bill_state": bill.state,
         "bill_residual": decimal_string(bill.amount_residual, money_digits),
         "payment_total": decimal_string(sum(payments.mapped("amount")), money_digits),
+    }
+
+
+def _own_override(method):
+    """True when `method` is defined by this addon rather than another module."""
+    return getattr(method, "__module__", "").startswith(__package__ + ".")
+
+
+def _journal_is_sound(env, code):
+    """Read-only twin of `ensure_journal`'s invariants for one company journal."""
+    company = env.company
+    journal = env["account.journal"].search(
+        [("code", "=", code), ("company_id", "=", company.id)], limit=1)
+    return bool(
+        journal and journal.type == "bank"
+        and (journal.currency_id or company.currency_id) == company.currency_id
+        and all(line.payment_account_id for line in journal.outbound_payment_method_line_ids))
+
+
+def _agents_are_seeded(env):
+    for role, login in AGENT_LOGINS.items():
+        user = env["res.users"].search([("login", "=", login), ("active", "=", True)], limit=1)
+        wanted = {env.ref(xml_id) for xml_id in BASE_AGENT_GROUPS + ROLE_GROUPS[role]}
+        if (not user or user.portauth_agent_id != AGENTS[role]
+                or not wanted <= set(user.group_ids) or user._is_admin()):
+            return False
+    return True
+
+
+def _isolated_seed(env):
+    return bool(
+        "portauth.finance.scenario" in env
+        and _agents_are_seeded(env)
+        and all(_journal_is_sound(env, code) for code in JOURNALS)
+        and env.ref("account.account_payment_term_immediate", raise_if_not_found=False))
+
+
+def preflight_checks(env):
+    """Map each Finance capability to whether a read-only check of this database passed."""
+    scenario_state = getattr(type(env["portauth.finance.scenario"]), "scenario_state", None)         if "portauth.finance.scenario" in env else None
+    return {
+        "isolated_seed": _isolated_seed(env),
+        "bill_guard": _own_override(type(env["account.move"]).action_post),
+        "payment_guard": _own_override(type(env["account.payment.register"]).action_create_payments),
+        "state_snapshot": bool(callable(scenario_state) and getattr(scenario_state, "_readonly", False)),
+        "idempotent_payment": bool(
+            callable(getattr(guard, "execute_authorized", None))
+            and "portauth.decision" in env and "portauth.attempt" in env),
     }
