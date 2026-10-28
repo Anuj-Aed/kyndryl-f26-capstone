@@ -45,6 +45,10 @@ class Delegator:
             raise DelegationError("permissions must be a sequence of non-empty strings")
         if not isinstance(constraints, list) or any(not isinstance(item, dict) for item in constraints):
             raise DelegationError("constraints must be a list of constraint objects")
+        try:
+            self.wallet.require_signing_identity()
+        except WalletError as exc:
+            raise DelegationError(str(exc)) from exc
         parent = self.wallet.parent_claims
         try:
             child = delegate(parent, child_agent, permissions, constraints, now, exp)

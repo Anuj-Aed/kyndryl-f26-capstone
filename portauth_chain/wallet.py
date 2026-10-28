@@ -35,12 +35,12 @@ class Wallet:
 
         self._chain = list(chain)
         self.key_name = key_name
+        self._signing_agent = AGENTS[key_name]
         self._private_jwk = copy.deepcopy(private_jwk)
         self._claims = [self._decode(token) for token in self._chain]
         for parent, child in zip(self._claims, self._claims[1:]):
             self._validate_link(parent, child)
-        if self._claims[-1].get("sub") != AGENTS[key_name]:
-            raise WalletError("signing agent does not own the leaf credential")
+        self.require_signing_identity()
 
     @classmethod
     def load(
@@ -92,6 +92,14 @@ class Wallet:
     def private_jwk(self) -> dict[str, Any]:
         return copy.deepcopy(self._private_jwk)
 
+    def require_signing_identity(self) -> None:
+        """Refuse further delegation after the leaf passes to another agent."""
+        if self._claims[-1].get("sub") != self._signing_agent:
+            raise WalletError(
+                "signing agent does not own the leaf credential; "
+                "reload the chain with the leaf owner's key"
+            )
+
     def save(self, chain_path: str | Path) -> Path:
         """Write the full chain as JSON without exposing the signing key."""
         path = Path(chain_path)
@@ -107,6 +115,7 @@ class Wallet:
         return path
 
     def append(self, token: str) -> None:
+        self.require_signing_identity()
         child = self._decode(token)
         try:
             header = jwt.get_unverified_header(token)

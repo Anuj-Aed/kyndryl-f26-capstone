@@ -6,8 +6,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+import jwt
+from jwt.algorithms import ECAlgorithm
+
 from portauth_chain.delegator import DelegationError, Delegator
-from portauth_chain.keys import encode_env_value, env_var, generate_private_jwk, kid_for
+from portauth_chain.keys import encode_env_value, env_var, generate_private_jwk, kid_for, public_jwk
 from portauth_chain.profiles import AGENTS, delegate
 from portauth_chain.tokens import decode_unverified, sign
 from portauth_chain.wallet import Wallet, WalletError
@@ -178,6 +181,51 @@ class WalletTests(unittest.TestCase):
             content = path.read_text(encoding="utf-8")
 
         self.assertNotIn('"d"', content)
+
+    def test_repeated_mint_rejects_before_signing_and_preserves_wallet(self):
+        wallet = Wallet([self.root_token()], "coordinator", self.coordinator_key)
+        delegator = Delegator(wallet)
+        delegator.mint_child(AGENTS["procurement"], ["po:read"], [], NOW)
+        before = wallet.chain
+        parent_before = wallet.parent_claims
+
+        with patch("portauth_chain.delegator.sign", wraps=sign) as signer:
+            with self.assertRaisesRegex(DelegationError, "does not own the leaf"):
+                delegator.mint_child(AGENTS["ap"], ["po:read"], [], NOW)
+            signer.assert_not_called()
+
+        self.assertEqual(wallet.chain, before)
+        self.assertEqual(wallet.parent_claims, parent_before)
+
+    def test_public_append_rejects_stale_signer_and_preserves_wallet(self):
+        wallet = Wallet([self.root_token()], "coordinator", self.coordinator_key)
+        Delegator(wallet).mint_child(AGENTS["procurement"], ["po:read"], [], NOW)
+        before = wallet.chain
+        parent_before = wallet.parent_claims
+        claims = delegate(parent_before, AGENTS["ap"], ["po:read"], [], NOW)
+
+        with self.assertRaisesRegex(WalletError, "does not own the leaf"):
+            wallet.append(sign(claims, self.coordinator_key))
+
+        self.assertEqual(wallet.chain, before)
+        self.assertEqual(wallet.parent_claims, parent_before)
+
+    def test_reload_next_agent_key_signs_valid_second_delegation(self):
+        wallet = Wallet([self.root_token()], "coordinator", self.coordinator_key)
+        Delegator(wallet).mint_child(AGENTS["procurement"], ["po:read"], [], NOW)
+        before = wallet.chain
+        with tempfile.TemporaryDirectory() as tmp:
+            path = wallet.save(Path(tmp) / "chain.json")
+            procurement = self.load_wallet(path, "procurement")
+            token = Delegator(procurement).mint_child(AGENTS["ap"], ["po:read"], [], NOW)
+
+        claims = jwt.decode(token, ECAlgorithm.from_jwk(json.dumps(public_jwk(self.procurement_key))),
+                            algorithms=["ES256"], options={"verify_exp": False, "verify_aud": False})
+        self.assertEqual(claims["iss"], AGENTS["procurement"])
+        self.assertEqual(claims["sub"], AGENTS["ap"])
+        self.assertEqual(claims["delegatedFrom"], wallet.parent_claims["jti"])
+        self.assertEqual(procurement.chain, (*before, token))
+        self.assertEqual(wallet.chain, before)
 
     def test_rejects_wider_child_without_appending(self):
         constraints = [{"type": "NumericLimitConstraint", "field": "amount", "operator": "lte", "value": 100}]
