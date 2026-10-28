@@ -13,10 +13,12 @@ from simulation.clients import IntegrationError, LiveBackend
 from simulation.events import Events
 from simulation.run import main
 from simulation.tests.support import ServiceDouble
+from simulation.tests.provider_support import install_bill_profile_double
 
 
 class ScenarioTests(unittest.TestCase):
     def setUp(self):
+        install_bill_profile_double(self)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.output = Path(self.temp.name)
@@ -171,6 +173,29 @@ class ScenarioTests(unittest.TestCase):
         code, _ = self.run_case(DuplicatePayment(), "--scenario", "S08")
         self.assertEqual(code, 1)
         self.assertIn("persisted business state", self.stream.getvalue())
+
+    def test_repeat_with_new_native_identity_stops_before_remittance(self):
+        class ChangedIdentity(ServiceDouble):
+            def perform(self, *args):
+                result = super().perform(*args)
+                return replace(result, audit_record_id="different-engine-audit") if args[0] == "pay_repeat" else result
+        backend = ChangedIdentity()
+        code, _ = self.run_case(backend, "--scenario", "S08")
+        self.assertEqual(code, 1)
+        self.assertNotIn("remit", [c["checkpoint"] for c in backend.calls])
+        self.assertIn("changed native decision identity", self.stream.getvalue())
+
+    def test_repeat_with_extra_logical_decision_stops_before_remittance(self):
+        class ExtraDecision(ServiceDouble):
+            def perform(self, *args):
+                result = super().perform(*args)
+                if args[0] == "pay_repeat":
+                    next(iter(self.states.values()))["payment_decision_count"] = 2
+                return result
+        backend = ExtraDecision()
+        code, _ = self.run_case(backend, "--scenario", "S08")
+        self.assertEqual(code, 1)
+        self.assertNotIn("remit", [c["checkpoint"] for c in backend.calls])
 
     def test_missing_bridge_exits_before_creating_company_records(self):
         code, directory = self.run_case(LiveBackend(environ={}), "--scenario", "S01")

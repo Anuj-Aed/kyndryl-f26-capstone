@@ -1,6 +1,8 @@
 import io
 import json
 import unittest
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.error import HTTPError, URLError
 
 from portauth_chain.header import decode_chain
@@ -79,6 +81,52 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(self.requests[1].get_header("Idempotency-key"), self.requests[2].get_header("Idempotency-key"))
         self.assertIn("/create", self.requests[0].full_url)
         self.assertEqual(json.loads(self.requests[0].data)["context"]["active_ids"], [18])
+        self.assertEqual(self.requests[0].get_header("Authorization"), "Bearer pay-secret")
+        self.assertEqual(self.requests[0].get_header("Idempotency-key"), "same-key:wizard")
+        self.assertEqual(self.requests[1].get_header("Authorization"), "Bearer pay-secret")
+
+    def test_post_uses_ap_key_and_exact_bill_without_rewriting(self):
+        self.responses = [None]
+        self.client.perform("post", self.binding, self.proposal, self.chain, "post-key")
+        request = self.requests[0]
+        self.assertTrue(request.full_url.endswith("/account.move/action_post"))
+        self.assertEqual(request.get_header("Authorization"), "Bearer ap-secret")
+        self.assertEqual(json.loads(request.data), {"ids": [18]})
+
+    def test_repeat_cannot_silently_reuse_wizard_with_changed_inputs(self):
+        self.responses = [[77], True]
+        self.client.perform("pay", self.binding, self.proposal, self.chain, "same-key")
+        for binding, proposal, chain in (
+            ({**self.binding, "bill_id": 99}, self.proposal, self.chain),
+            ({**self.binding, "journal_ids": {"BNK1": 99}}, self.proposal, self.chain),
+            (self.binding, {**self.proposal, "total": "5246.00"}, self.chain),
+            (self.binding, self.proposal, self.chain + ["different-leaf"]),
+        ):
+            with self.subTest(binding=binding["bill_id"], total=proposal["total"], chain=chain):
+                with self.assertRaisesRegex(IntegrationError, "repeated payment changed"):
+                    self.client.perform("pay_repeat", binding, proposal, chain, "same-key")
+        self.assertEqual(len(self.requests), 2)
+
+    def test_invalid_wizard_ids_never_submit_financial_mutation(self):
+        for value in (0, -1, True, "77"):
+            with self.subTest(value=value):
+                self.responses = [[value]]
+                self.requests.clear()
+                with self.assertRaisesRegex(IntegrationError, "wizard"):
+                    self.client.perform("pay", self.binding, self.proposal, self.chain, "key")
+                self.assertEqual(len(self.requests), 1)
+
+    def test_payment_timeout_does_not_retry_or_allocate_another_key(self):
+        calls = []
+        def transport(request, timeout):
+            calls.append(request)
+            if len(calls) == 1:
+                return Response(b'[77]')
+            raise URLError("SECRET complete-response-body")
+        self.client.opener = transport
+        with self.assertRaisesRegex(IntegrationError, "outcome may be uncertain"):
+            self.client.perform("pay", self.binding, self.proposal, self.chain, "original-key")
+        self.assertEqual([r.get_header("Idempotency-key") for r in calls], ["original-key:wizard", "original-key"])
 
     def test_payment_wizard_failure_never_submits_payment(self):
         self.responses = [{"error": "unavailable"}]
@@ -116,6 +164,23 @@ class ClientTests(unittest.TestCase):
             http_json("http://localhost/test", {}, opener=failed)
         self.assertNotIn("secret-token", str(raised.exception))
 
+    def test_error_body_read_failure_is_safe_and_uncertain(self):
+        class Broken(io.BytesIO):
+            def read(self, *args):
+                raise OSError("SECRET response body")
+        def failed(*args, **kwargs):
+            raise HTTPError("http://localhost/test", 403, "Forbidden", {}, Broken())
+        with self.assertRaises(IntegrationError) as raised:
+            http_json("http://localhost/test", {}, opener=failed)
+        self.assertIn("uncertain", str(raised.exception))
+        self.assertNotIn("SECRET", str(raised.exception))
+
+    def test_non_json_and_oversized_responses_fail_without_echoing_body(self):
+        for raw in (b'SECRET non-json', b'x' * (4 * 1024 * 1024 + 1)):
+            with self.subTest(size=len(raw)), self.assertRaises(IntegrationError) as raised:
+                http_json("http://localhost/test", {}, opener=lambda *args, **kwargs: Response(raw))
+            self.assertNotIn("SECRET", str(raised.exception))
+
     def test_native_verdict_must_agree_with_http(self):
         def denied(request, timeout):
             raise HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(b'{}'))
@@ -139,3 +204,36 @@ class ClientTests(unittest.TestCase):
     def test_url_credentials_rejected(self):
         with self.assertRaises(IntegrationError):
             http_json("http://username:secret@localhost/test", {}, opener=self.open)
+
+    def test_redirect_cannot_forward_role_key_or_chain(self):
+        requests = []
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                requests.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/redirect-target")
+                self.end_headers()
+                self.wfile.write(b'{}')
+
+            def do_GET(self):
+                requests.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{}')
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            status, body = http_json(f"http://127.0.0.1:{server.server_port}/original", {},
+                                     {"Authorization": "Bearer role-key", "X-PortAuth-Chain": "private-chain"})
+            self.assertEqual(status, 302)
+            self.assertEqual(requests, ["/original"])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)

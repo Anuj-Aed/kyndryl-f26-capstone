@@ -1,13 +1,12 @@
 from datetime import datetime, timezone
 
 from portauth_chain.keys import load_private_jwk
-from portauth_chain.profiles import d3_claims
 from portauth_chain.tokens import decode_unverified, sign
 
 
 def register(task):
-    task.events.emit(task.id, "Caldwell / AP", "HANDOFF", "Posted bill → Payments; cap $8,000, journal BNK1, 30-minute window")
-    task.delegate("ap", "payments", d3_claims)
+    task.require_role("payments", bill_bound=True)
+    task.require_committed("post")
     if task.scenario["credential_case"] == "expired_payment":
         claims = decode_unverified(task.chain[-1])
         now = int(datetime.now(timezone.utc).timestamp())
@@ -19,8 +18,12 @@ def register(task):
 
 
 def repeat(task):
+    task.require_role("payments", bill_bound=True)
+    task.require_committed("pay")
     return task.perform("pay_repeat", "Caldwell / Payments", "Odoo", "Repeat the exact payment with the SAME idempotency key; verify no duplicate")
 
 
 def remit(task):
+    task.require_role("payments", bill_bound=True)
+    task.require_committed("pay")
     return task.perform("remit", "Caldwell → Brenner", "Brenner", "Send actual payment references using the same full four-credential chain")
