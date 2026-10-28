@@ -1,8 +1,12 @@
 from odoo.addons.portauth_odoo.chain_header import encode_chain
 from odoo.tests import HttpCase, tagged
+import base64
+import json
+from datetime import datetime, timezone
+
+from portauth_chain.profiles import AGENTS, AuthorizationContext, d1_claims, root_claims
 
 TEST_PASSWORD = "portauth-test"
-PLACEHOLDER_JWTS = ["header.root.signature", "header.child.signature", "header.grandchild.signature", "header.leaf.signature"]
 
 
 @tagged("post_install", "-at_install")
@@ -12,6 +16,7 @@ class IngressCase(HttpCase):
         super().setUpClass()
         cls.line = cls.env.ref("portauth_odoo.purchase_order_line_standard_keyboard")
         cls.agent = cls._create_user("portauth-agent", agent=True)
+        cls.agent.portauth_agent_id = AGENTS["procurement"]
         cls.human = cls._create_user("portauth-human", agent=False)
         cls.agent_key = cls._generate_api_key(cls.agent)
         cls.human_key = cls._generate_api_key(cls.human)
@@ -45,7 +50,17 @@ class IngressCase(HttpCase):
         return self.url_open(f"/json/2/{model}/{method}", json=body, headers=headers)
 
     def valid_chain(self):
-        return encode_chain(PLACEHOLDER_JWTS)
+        if hasattr(self, "_profile_chain"):
+            return self._profile_chain
+        now = datetime.now(timezone.utc)
+        ctx = AuthorizationContext(self.line.order_id.name, str(self.line.id), 50.0, self.line.currency_id.name)
+        root = root_claims(ctx, now)
+        tokens = []
+        for claims in (root, d1_claims(root, now)):
+            payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
+            tokens.append(f"header.{payload}.signature")
+        self._profile_chain = encode_chain(tokens)
+        return self._profile_chain
 
     def write_body(self, price):
         return {"ids": [self.line.id], "vals": {"price_unit": price}}

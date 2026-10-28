@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agents.procurement_demo import PortAuthError
-from portauth_chain.issue_root import issue_request, issue_root, main
+from portauth_chain.issue_root import issue_request, issue_root, main, scenario_context
 from portauth_chain.profiles import AGENTS, BUYER_AUDIENCE, DEMO_CONTEXT, root_claims
 
 NOW = datetime(2026, 10, 15, 15, 0, tzinfo=timezone.utc)
@@ -45,6 +45,15 @@ class StubClient:
 
 
 class IssueRootTests(unittest.TestCase):
+    def test_exported_odoo_context_uses_actual_identifiers_and_price(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scenario.json"
+            path.write_text(json.dumps({"authorizationContext": {"poId": "PO-1001", "lineId": "42",
+                "originalPrice": 50, "currency": "USD"}, "vendorRef": "V-VENDOR", "amount": 55}))
+            ctx, amount, vendor = scenario_context(path)
+        self.assertEqual((ctx.po_id, ctx.line_id, ctx.original_price, amount, vendor),
+                         ("PO-1001", "42", 50, 55, "V-VENDOR"))
+
     def test_issue_request_matches_root_profile(self):
         claims = root_claims(DEMO_CONTEXT, NOW)
         body = issue_request(claims)

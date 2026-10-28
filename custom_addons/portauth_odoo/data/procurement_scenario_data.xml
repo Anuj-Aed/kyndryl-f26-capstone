@@ -5,6 +5,7 @@
         <field name="name">Capstone Keyboard Supply</field>
         <field name="company_type">company</field>
         <field name="supplier_rank">1</field>
+        <field name="ref">V-VENDOR</field>
         <field name="email">purchasing@example.test</field>
     </record>
 

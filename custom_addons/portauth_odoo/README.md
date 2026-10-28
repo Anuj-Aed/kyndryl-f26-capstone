@@ -8,7 +8,9 @@ An agent calling a JSON-2 endpoint (`/json/2/<model>/<method>`) with a method th
 
 A missing or malformed header is refused before the method runs: HTTP 403, `odoo.exceptions.AccessError`, message starting `PortAuth ingress: `. A method that passes can read the headers with `ingress.current()`. See [`docs/odoo-json2-hook.md`](../../docs/odoo-json2-hook.md).
 
-Known gap: only the JSON-2 route is guarded. An agent with an API key or a password can still write through `/jsonrpc`, `/xmlrpc/2/object` and `/web/dataset/call_kw` without a chain. The protected-method adapters (WBS 6) deny when `ingress.current()` is `None`, and refusing agents on the other routes is a follow-up.
+`purchase.order.line.write()` now calls PortAuth before agent writes (W5.2, W5.3, W6.1). It supports one draft RFQ line, with product, explicit price, and description changes. The guard uses the authenticated account's administrator-managed `portauth_agent_id`, a two-second verifier timeout, the signed original price, and Odoo's projected tax-inclusive PO total. Denials raise `AccessError` with an audit ID and failing constraint, or an explicit unavailable/not-evaluated marker.
+
+The model guard also refuses an agent PO-line write through another RPC route without captured headers. Bill and payment methods still need their adapters; other model writes are not universally guarded yet. Human users are unchanged. See [`docs/odoo-po-guard.md`](../../docs/odoo-po-guard.md) for scope, setup, and live tests.
 
 Run the module's Odoo tests (on a throwaway copy of the database):
 

@@ -28,11 +28,14 @@ services:
       HOST: odoo-db
       USER: odoo
       PASSWORD: odoo
+      PYTHONPATH: /opt/capstone
+      PORTAUTH_ENGINE_URL: http://portauth-engine:3200
     ports:
       - "127.0.0.1:8069:8069"
     volumes:
       - ./custom_addons:/mnt/extra-addons
       - ./scripts:/opt/capstone/scripts:ro
+      - ./portauth_chain:/opt/capstone/portauth_chain:ro
       - odoo-web-data:/var/lib/odoo
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8069/web/health', timeout=3).read()"]
@@ -107,6 +110,19 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # Optional development host for agent public keys; no private keys or host port.
+  agent-jwks:
+    profiles: [guard-demo]
+    image: odoo:19.0@sha256:dd9013e669caaa23d26765dc55814655eaeecca7cfc2c265dbabae913bce22fd
+    entrypoint: [python3, -m, http.server, "8080", --bind, 0.0.0.0, --directory, /srv/jwks]
+    volumes:
+      - ./.portauth/jwks:/srv/jwks:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/coordinator.json', timeout=2).read()"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
 
   opa:
     image: openpolicyagent/opa:1.0.0@sha256:c0609fecc0924743f8648dc4a035d2f57ca163dc723ed1d13f3197ba5bd122b3

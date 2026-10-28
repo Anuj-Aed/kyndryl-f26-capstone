@@ -1,1 +1,3 @@
-"""PortAuth model extensions."""
+from . import res_users
+from . import purchase_order_line
+from . import purchase_order

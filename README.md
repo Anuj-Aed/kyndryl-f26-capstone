@@ -57,7 +57,7 @@ Not done:
 
 # Agentic Procurement at Scale
 
-Capstone prototype: AI agents doing procurement in Odoo, with every action authorized by a PortAuth credential. Odoo isn't wired to PortAuth yet. The CLI demo changes an in-memory order instead.
+Capstone prototype: agents doing procurement in Odoo under scoped PortAuth credentials. Agent PO-line writes now call PortAuth before changing Odoo. Bill/payment adapters and standing agents remain to build. The original CLI demo changes an in-memory order; the guarded demo below performs real Odoo writes.
 
 ## Requirements
 
@@ -117,7 +117,15 @@ docker compose restart portauth-engine                    # reload issuer keys
 .venv/bin/python -m portauth_chain.fixtures --root .portauth/root.jwt   # valid + 13 deny chains → .portauth/fixtures/
 ```
 
-The engine can't verify delegated links until the agents are registered as issuers and their keys are hosted. That part isn't built.
+For a real guarded PO-line demo with matching Odoo identifiers, agent registration, and public JWKS hosting:
+
+```bash
+bash scripts/setup_guard_demo.sh
+source .portauth/keys.env
+.venv/bin/python -m scripts.live_guard_smoke
+```
+
+The setup configures a development procurement account and rotates its demo API key. The smoke test edits the seeded RFQ and restores its initial product/price on success. Add `--exercise-outage` to test stopping and restarting the development engine. See [guard design, supported edits, and tests](docs/odoo-po-guard.md).
 
 ## Progress Check
 
@@ -127,13 +135,13 @@ Done:
 - All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 91 tests pass.
 - WBS 4, ingress in `portauth_odoo` (W4.1–W4.4): the JSON-2 hook is found and written up ([`docs/odoo-json2-hook.md`](docs/odoo-json2-hook.md)); agent writes need valid `X-PortAuth-Chain` and `Idempotency-Key` headers, else 403; protected methods read them with `ingress.current()`; agent group. Odoo tests: `scripts/test_odoo_module.sh`, also run by the smoke test.
 - After pulling this branch, re-run `./scripts/setup_environment.sh` to upgrade the dev database and add the agent group (until then every agent counts as a human).
+- W5.1–W5.3 and W6.1: shared authorization, two-second Odoo timeout, bounded denial diagnostics, and an agent PO-line model guard. Local validation: 117 Python tests, 39 Odoo tests, and signed-chain live allow/deny/outage checks.
+- Optional guarded-demo setup exports actual PO/line/baseline values and serves agent public keys. A GitHub Actions workflow runs Python, Odoo, and live guard tests after push.
 
 Not done:
-- WBS 1: CI (W1.2, W1.5), vendor receiver (W1.1), bill/journals/agent users/API keys in seed (W1.4), teammate README check (W1.6).
-- W2.4 never run live.
-- Agents not registered as issuers, so the engine can't verify delegated links. Deny fixtures are only checked offline.
-- The demo context signs `P00001`, but Odoo seeds `PO-1001`.
-- WBS 3, 5–12.
+- WBS 1: pin-policy CI check (W1.2), the separate ≤30-second fixture smoke target (W1.5), vendor receiver (W1.1), full bill/journal/4-agent seed (W1.4), teammate README check (W1.6). CI has not run for this local branch yet.
+- The fixed offline fixture default still uses `P00001`; guarded-demo issuance uses the actual Odoo scenario instead. The complete deny-fixture set is still primarily an offline suite.
+- WBS 3, W5.4, W6.2–W6.4, and WBS 7–12.
 
 ## Tests
 
