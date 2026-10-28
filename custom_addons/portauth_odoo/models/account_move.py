@@ -1,4 +1,4 @@
-from odoo import models
+from odoo import api, models
 
 from .. import finance_guard, guard, ingress
 
@@ -7,6 +7,35 @@ OPERATION = finance_guard.POST_OPERATION
 
 class AccountMove(models.Model):
     _inherit = "account.move"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().create(vals_list)
+
+    def write(self, vals):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().write(vals)
+
+    def unlink(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().unlink()
+
+    def button_draft(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().button_draft()
+
+    def button_cancel(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().button_cancel()
+
+    def js_assign_outstanding_line(self, line_id):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().js_assign_outstanding_line(line_id)
+
+    def js_remove_outstanding_partial(self, partial_id):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().js_remove_outstanding_partial(partial_id)
 
     def action_post(self):
         # Odoo posts a payment's own entry through this method while an already

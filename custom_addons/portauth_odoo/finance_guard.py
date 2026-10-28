@@ -15,7 +15,7 @@ from odoo.tools import float_compare
 
 from portauth_chain.po_context import ProfileError, baseline_from_chain, bill_binding_from_chain, price_increase_pct
 
-from . import guard
+from . import guard, ingress
 from .finance_seed import decimal_string
 
 POST_OPERATION = "vendor_bill:post"
@@ -52,6 +52,17 @@ def execute(env, *, operation: str, resource: str, fingerprint_data: dict, actio
     if callable(helper):
         return helper(env, operation=operation, resource=resource, fingerprint_data=fingerprint_data, action=action)
     return action()
+
+
+def refuse_unguarded(records, operation: str) -> None:
+    """Refuse an agent's financial ORM call that is not part of an authorized action.
+
+    Humans and server code are unaffected; the guarded bill and payment methods
+    open the window around the calls they have just authorized.
+    """
+    if in_authorized_mutation() or not ingress.is_agent(records.env.user):
+        return
+    guard.reject(operation, "unsupported_financial_path", headers=ingress.current())
 
 
 def lock_bill(bill):

@@ -5,3 +5,4 @@ from . import test_finance_seed
 from . import test_finance_scenario
 from . import test_bill_post
 from . import test_payment_register
+from . import test_finance_paths

@@ -1,4 +1,4 @@
-from odoo import models
+from odoo import api, models
 
 from .. import finance_guard, finance_seed, guard, ingress
 
@@ -71,3 +71,70 @@ class AccountPaymentRegister(models.TransientModel):
                     or finance_guard.bill_snapshot(bill) != candidate.snapshot):
                 refuse("authorized_state_changed")
             return result
+
+
+class AccountPayment(models.Model):
+    _inherit = "account.payment"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().create(vals_list)
+
+    def write(self, vals):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().write(vals)
+
+    def unlink(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().unlink()
+
+    def action_post(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().action_post()
+
+    def action_validate(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().action_validate()
+
+    def action_cancel(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().action_cancel()
+
+    def action_draft(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().action_draft()
+
+
+class AccountMoveLine(models.Model):
+    _inherit = "account.move.line"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().create(vals_list)
+
+    def write(self, vals):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().write(vals)
+
+    def unlink(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().unlink()
+
+    def reconcile(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().reconcile()
+
+    def remove_move_reconcile(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().remove_move_reconcile()
+
+
+class AccountBankStatementLine(models.Model):
+    _inherit = "account.bank.statement.line"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().create(vals_list)

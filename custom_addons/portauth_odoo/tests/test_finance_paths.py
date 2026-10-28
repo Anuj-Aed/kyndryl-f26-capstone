@@ -1,0 +1,136 @@
+from odoo.addons.portauth_odoo import finance_seed, guard
+
+from .finance_common import FinanceCase
+
+
+class TestFinancePaths(FinanceCase):
+    """Agents hold valid headers and the engine allows everything, so only the path refusal can block."""
+
+    def setUp(self):
+        super().setUp()
+        self.patch(guard, "authorize", self.engine_double)
+
+    def make_payment(self, scenario=None, *, post):
+        scenario = scenario or self.scenario
+        payment = self.env["account.payment"].create({
+            "payment_type": "outbound", "partner_type": "supplier", "amount": 100.0,
+            "partner_id": scenario.bill.partner_id.id,
+            "journal_id": scenario.binding["journal_ids"]["BNK1"],
+        })
+        if post:
+            payment.action_post()
+        return payment
+
+    def outstanding_line(self, payment):
+        _liquidity, counterpart, _writeoff = payment._seek_for_lines()
+        return counterpart
+
+    def watched(self, scenario=None):
+        scenario = scenario or self.scenario
+        self.env.invalidate_all()
+        state = finance_seed.scenario_state(self.env, scenario.binding["namespace"])
+        line = scenario.bill.invoice_line_ids.filtered(lambda l: l.display_type == "product")
+        return (state["bill_state"], state["bill_total"], state["payment_count"], state["bill_residual"],
+                scenario.bill.state, scenario.bill.amount_total, line.price_unit, scenario.bill.auto_post)
+
+    def agent_call(self, role, model, method, body):
+        self.calls = getattr(self, "calls", 0) + 1
+        chain = self.chain(self.scenario, leaf="d2" if role == "ap" else "d3")
+        return self.call(role, model, method, body, f"path-{self.calls}", chain=chain)
+
+    def test_alternate_paths_refused_unchanged(self):
+        bill = self.scenario.bill
+        bill_line = bill.invoice_line_ids.filtered(lambda l: l.display_type == "product")
+        draft_payment = self.make_payment(post=False)
+        linked_payment = self.make_payment(post=False)
+        posted_payment = self.make_payment(post=True)
+        outstanding = self.outstanding_line(posted_payment)
+        cases = [
+            ("ap", "account.move", "write", {"ids": [bill.id], "vals": {"state": "posted"}}),
+            ("ap", "account.move", "write", {"ids": [bill.id], "vals": {"auto_post": "at_date"}}),
+            ("ap", "account.move", "write", {
+                "ids": [bill.id], "vals": {"invoice_line_ids": [[1, bill_line.id, {"price_unit": 1.0}]]}}),
+            ("ap", "account.move", "write", {
+                "ids": [bill.id], "vals": {"matched_payment_ids": [[6, 0, [linked_payment.id]]]}}),
+            ("ap", "account.move.line", "write", {"ids": [bill_line.id], "vals": {"price_unit": 1}}),
+            ("ap", "account.move", "button_cancel", {"ids": [bill.id]}),
+            ("ap", "account.move", "button_draft", {"ids": [bill.id]}),
+            ("ap", "account.move", "unlink", {"ids": [bill.id]}),
+            ("payments", "account.payment", "create", {"vals_list": [{
+                "payment_type": "outbound", "partner_type": "supplier", "amount": 5245.0,
+                "partner_id": bill.partner_id.id, "journal_id": self.scenario.binding["journal_ids"]["BNK1"]}]}),
+            ("payments", "account.payment", "action_post", {"ids": [draft_payment.id]}),
+            ("payments", "account.payment", "action_validate", {"ids": [draft_payment.id]}),
+            ("payments", "account.payment", "write", {
+                "ids": [linked_payment.id], "vals": {"invoice_ids": [[6, 0, [bill.id]]]}}),
+            ("payments", "account.payment", "write", {
+                "ids": [linked_payment.id], "vals": {"matched_payment_ids": [[6, 0, [linked_payment.id]]]}}),
+            ("payments", "account.move", "js_assign_outstanding_line", {
+                "ids": [bill.id], "line_id": outstanding.id}),
+            ("payments", "account.move.line", "reconcile", {"ids": [outstanding.id]}),
+            ("payments", "account.bank.statement.line", "create", {"vals_list": [{
+                "journal_id": self.scenario.binding["journal_ids"]["BNK1"], "payment_ref": "x",
+                "amount": -5245.0, "partner_id": bill.partner_id.id}]}),
+        ]
+        before = self.watched()
+        for role, model, method, body in cases:
+            with self.subTest(role=role, model=model, method=method, body=body):
+                response = self.agent_call(role, model, method, body)
+                self.assertEqual(response.status_code, 403, response.text)
+                self.assertIn("unsupported_financial_path", response.json()["message"])
+                self.assertEqual(self.watched(), before)
+        self.assertEqual(bill.auto_post, "no")
+        self.assertEqual(self.verifier_calls, [])
+
+    def test_guarded_s01_path_still_works(self):
+        scenario = self.scenario
+        response = self.call("procurement", "purchase.order.line", "write", {
+            "ids": [scenario.line.id],
+            "vals": {"product_id": scenario.binding["substitute_product_id"], "price_unit": 52.45},
+        }, "s01-amend", chain=self.chain(scenario, leaf="d1"))
+        self.assertEqual(response.status_code, 200, response.text)
+        response = self.call("ap", "account.move", "action_post", {"ids": [scenario.bill.id]},
+                             "s01-post", chain=self.chain(scenario, leaf="d2"))
+        self.assertEqual(response.status_code, 200, response.text)
+        context = {"active_model": "account.move", "active_ids": [scenario.bill.id],
+                   "active_id": scenario.bill.id}
+        chain = self.chain(scenario)
+        created = self.call("payments", "account.payment.register", "create", {
+            "vals_list": [{"journal_id": scenario.binding["journal_ids"]["BNK1"]}], "context": context},
+            "s01-wizard", chain=chain)
+        self.assertEqual(created.status_code, 200, created.text)
+        response = self.call("payments", "account.payment.register", "action_create_payments",
+                             {"ids": created.json(), "context": context}, "s01-pay", chain=chain)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.env.invalidate_all()
+        state = finance_seed.scenario_state(self.env, scenario.binding["namespace"])
+        self.assertEqual(
+            {key: state[key] for key in ("posted_bill_count", "payment_count", "bill_residual",
+                                         "po_unit_price", "product_ref")},
+            {"posted_bill_count": 1, "payment_count": 1, "bill_residual": "0.00",
+             "po_unit_price": "52.45", "product_ref": "KEYBOARD-ERGONOMIC"})
+
+    def test_human_paths_unaffected(self):
+        scenario = self.scenario
+        self.amend(scenario)
+        bill = scenario.bill
+        bill_line = bill.invoice_line_ids.filtered(lambda l: l.display_type == "product")
+        response = self.call("human", "account.move.line", "write", {"ids": [bill_line.id], "vals": {"price_unit": 52.45}})
+        self.assertEqual(response.status_code, 200, response.text)
+        response = self.call("human", "account.move", "action_post", {"ids": [bill.id]})
+        self.assertEqual(response.status_code, 200, response.text)
+        created = self.call("human", "account.payment", "create", {"vals_list": [{
+            "payment_type": "outbound", "partner_type": "supplier", "amount": 5245.0,
+            "partner_id": bill.partner_id.id, "journal_id": scenario.binding["journal_ids"]["BNK1"]}]})
+        self.assertEqual(created.status_code, 200, created.text)
+        payment = self.env["account.payment"].browse(created.json())
+        response = self.call("human", "account.payment", "action_post", {"ids": payment.ids})
+        self.assertEqual(response.status_code, 200, response.text)
+        counterpart = self.outstanding_line(payment)
+        response = self.call("human", "account.move", "js_assign_outstanding_line", {
+            "ids": [bill.id], "line_id": counterpart.id})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.env.invalidate_all()
+        self.assertEqual(bill.payment_state in ("paid", "in_payment"), True)
+        self.assertEqual(finance_seed.scenario_state(self.env, scenario.binding["namespace"])["bill_residual"],
+                         "0.00")
