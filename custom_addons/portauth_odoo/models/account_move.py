@@ -31,18 +31,7 @@ class AccountMove(models.Model):
     def _portauth_post(self, headers):
         with self.env.cr.savepoint():
             self.check_access("write")
-            # Lock the bill, then its PO and lines in the PO adapter's order, so
-            # neither side can change between derivation and posting.
-            self.env.flush_all()
-            self.env.cr.execute("SELECT id FROM account_move WHERE id = %s FOR UPDATE", [self.id])
-            order_ids = sorted(self.invoice_line_ids.purchase_line_id.order_id.ids)
-            if order_ids:
-                self.env.cr.execute(
-                    "SELECT id FROM purchase_order WHERE id IN %s ORDER BY id FOR UPDATE", [tuple(order_ids)])
-                self.env.cr.execute(
-                    "SELECT id FROM purchase_order_line WHERE order_id IN %s ORDER BY id FOR UPDATE",
-                    [tuple(order_ids)])
-            self.env.invalidate_all()
+            finance_guard.lock_bill(self)
             candidate = finance_guard.bill_candidate(self, headers, OPERATION, expected_state="draft")
             resource = finance_guard.bill_resource(self)
             guard.require_authorized(self.env, OPERATION, resource, candidate.context)

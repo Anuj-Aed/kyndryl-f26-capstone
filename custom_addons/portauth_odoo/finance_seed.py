@@ -286,6 +286,12 @@ def create_scenario(env, request):
     }
 
 
+def active_payments(bill):
+    """The bill's reconciled or matched payments that moved money."""
+    return (bill._get_reconciled_payments() | bill.matched_payment_ids).filtered(
+        lambda payment: payment.state not in INACTIVE_PAYMENT_STATES)
+
+
 def scenario_state(env, namespace):
     """Read the Finance snapshot from the live PO line, bill and payments, never from stored copies."""
     scenario = env["portauth.finance.scenario"].search([("namespace", "=", namespace)], limit=1)
@@ -301,8 +307,7 @@ def scenario_state(env, namespace):
     posted_bills = env["account.move"].search_count([
         ("move_type", "=", "in_invoice"), ("state", "=", "posted"),
         ("line_ids.purchase_line_id", "=", line.id)])
-    payments = (bill._get_reconciled_payments() | bill.matched_payment_ids).filtered(
-        lambda payment: payment.state not in INACTIVE_PAYMENT_STATES)
+    payments = active_payments(bill)
     money_digits = bill.currency_id.decimal_places
     price_digits = env["decimal.precision"].precision_get("Product Price")
     return {

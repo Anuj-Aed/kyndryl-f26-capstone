@@ -16,6 +16,7 @@ from odoo.tools import float_compare
 from portauth_chain.po_context import ProfileError, baseline_from_chain, bill_binding_from_chain, price_increase_pct
 
 from . import guard
+from .finance_seed import decimal_string
 
 POST_OPERATION = "vendor_bill:post"
 PAY_OPERATION = "vendor_payment:register"
@@ -51,6 +52,38 @@ def execute(env, *, operation: str, resource: str, fingerprint_data: dict, actio
     if callable(helper):
         return helper(env, operation=operation, resource=resource, fingerprint_data=fingerprint_data, action=action)
     return action()
+
+
+def lock_bill(bill):
+    """Lock the bill, then its PO and lines in the PO adapter's order, so neither
+    side can change between derivation and the authorized mutation."""
+    env = bill.env
+    env.flush_all()
+    env.cr.execute("SELECT id FROM account_move WHERE id = %s FOR UPDATE", [bill.id])
+    order_ids = sorted(bill.invoice_line_ids.purchase_line_id.order_id.ids)
+    if order_ids:
+        env.cr.execute("SELECT id FROM purchase_order WHERE id IN %s ORDER BY id FOR UPDATE", [tuple(order_ids)])
+        env.cr.execute(
+            "SELECT id FROM purchase_order_line WHERE order_id IN %s ORDER BY id FOR UPDATE", [tuple(order_ids)])
+    env.invalidate_all()
+
+
+def payment_fingerprint(wizard) -> dict:
+    """The payment's stable requested inputs, for replay and conflict detection.
+
+    Leaves out the wizard ID, the bill's residual and its payment state, so a
+    repeat on an already-paid bill derives the same identity instead of raising.
+    """
+    currency = wizard.currency_id
+    return {
+        "billId": str(wizard.line_ids.move_id.id),
+        "journalId": wizard.journal_id.id,
+        "journalCode": wizard.journal_id.code,
+        "amount": decimal_string(wizard.amount, currency.decimal_places),
+        "currency": currency.name,
+        "partnerId": wizard.partner_id.id,
+        "paymentDate": wizard.payment_date.isoformat() if wizard.payment_date else None,
+    }
 
 
 @dataclass(frozen=True)

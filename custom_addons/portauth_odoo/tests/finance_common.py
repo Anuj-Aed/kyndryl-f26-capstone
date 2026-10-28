@@ -135,8 +135,8 @@ class FinanceCase(HttpCase):
             None, "finance test", None)
 
     @classmethod
-    def _scenario(cls, namespace):
-        binding = finance_seed.create_scenario(cls.env, scenario_request(namespace))
+    def _scenario(cls, namespace, **request):
+        binding = finance_seed.create_scenario(cls.env, scenario_request(namespace, **request))
         env = cls.env
         return SimpleNamespace(binding=binding, po=env["purchase.order"].browse(binding["po_id"]),
                                line=env["purchase.order.line"].browse(binding["line_id"]),
