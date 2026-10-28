@@ -128,6 +128,42 @@ class DelegationProfileTests(unittest.TestCase):
                 self.assertIn(constraint["type"], KNOWN_CONSTRAINT_TYPES)
 
 
+class BillBindingTest(unittest.TestCase):
+    def setUp(self):
+        self.now = THURSDAY_3PM_UTC
+        self.root = root_claims(DEMO_CONTEXT, self.now)
+        self.d1 = d1_claims(self.root, self.now)
+        self.d2_bound = d2_claims(self.d1, self.now, bill_id="103")
+
+    def test_d2_bill_id_appends_exact_binding(self):
+        self.assertEqual(
+            self.d2_bound["constraints"][-1],
+            {"type": "StringPatternConstraint", "field": "billId", "matchType": "exact", "pattern": "103"},
+        )
+
+    def test_d2_without_bill_id_is_unchanged(self):
+        d2 = d2_claims(self.d1, self.now)
+        self.assertFalse([c for c in d2["constraints"] if c["field"] == "billId"])
+        self.assertEqual(d2["constraints"], self.d1["constraints"])
+
+    def test_d3_retains_single_bill_binding(self):
+        d3 = d3_claims(self.d2_bound, self.now)
+        self.assertEqual(
+            [c for c in d3["constraints"] if c["field"] == "billId"],
+            [self.d2_bound["constraints"][-1]],
+        )
+
+    def test_bill_bound_chain_attenuates(self):
+        d3 = d3_claims(self.d2_bound, self.now)
+        self.assertIsNone(check_attenuation(self.d1, self.d2_bound))
+        self.assertIsNone(check_attenuation(self.d2_bound, d3))
+
+    def test_invalid_bill_id_rejected(self):
+        for bad in ("", "0", "abc", " 103", "01", 103):
+            with self.subTest(bill_id=bad), self.assertRaises(ValueError):
+                d2_claims(self.d1, self.now, bill_id=bad)
+
+
 class FridayExpiryTests(unittest.TestCase):
     def test_expiry_thursday_is_next_day(self):
         self.assertEqual(next_friday_expiry(THURSDAY_3PM_UTC), utc(2026, 10, 16, 22))
