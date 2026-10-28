@@ -1,0 +1,3 @@
+company_id,name,role,currency,counterparty_ref,email,location
+CALDWELL,Caldwell Business Services,buyer,USD,C-CALDWELL,procurement@caldwell.example.test,Caldwell demo office
+BRENNER,Brenner Office Supply,supplier,USD,V-VENDOR,sales@brenner.example.test,Brenner demo warehouse

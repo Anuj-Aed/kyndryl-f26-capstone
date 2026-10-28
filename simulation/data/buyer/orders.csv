@@ -1,0 +1,3 @@
+order_template_id,buyer_id,supplier_id,line_ref,product_ref,quantity,original_unit_price,currency,tax_pct,freight,delivery_days
+ORDER-100,CALDWELL,BRENNER,LINE-1,KEYBOARD-STANDARD,100,50.00,USD,0.00,0.00,7
+ORDER-160,CALDWELL,BRENNER,LINE-1,KEYBOARD-STANDARD,160,50.00,USD,0.00,0.00,7

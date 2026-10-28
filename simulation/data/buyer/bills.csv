@@ -1,0 +1,3 @@
+bill_template_id,order_template_id,supplier_invoice_ref,state,payment_terms
+BILL-100,ORDER-100,BR-INV-100,draft,on_invoice
+BILL-160,ORDER-160,BR-INV-160,draft,on_invoice

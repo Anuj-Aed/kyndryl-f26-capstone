@@ -1,0 +1,3 @@
+supplier_id,supplier_sku,product_ref,stock_qty,unit_price,currency,lead_time_days
+BRENNER,BR-KB-100,KEYBOARD-STANDARD,0,50.00,USD,7
+BRENNER,BR-KB-200,KEYBOARD-ERGONOMIC,250,52.45,USD,7
