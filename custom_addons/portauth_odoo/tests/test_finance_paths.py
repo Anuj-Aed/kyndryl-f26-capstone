@@ -10,10 +10,10 @@ class TestFinancePaths(FinanceCase):
         super().setUp()
         self.patch(guard, "authorize", self.engine_double)
 
-    def make_payment(self, scenario=None, *, post):
+    def make_payment(self, scenario=None, *, post, amount=100.0):
         scenario = scenario or self.scenario
         payment = self.env["account.payment"].create({
-            "payment_type": "outbound", "partner_type": "supplier", "amount": 100.0,
+            "payment_type": "outbound", "partner_type": "supplier", "amount": amount,
             "partner_id": scenario.bill.partner_id.id,
             "journal_id": scenario.binding["journal_ids"]["BNK1"],
         })
@@ -31,7 +31,10 @@ class TestFinancePaths(FinanceCase):
         state = finance_seed.scenario_state(self.env, scenario.binding["namespace"])
         line = scenario.bill.invoice_line_ids.filtered(lambda l: l.display_type == "product")
         return (state["bill_state"], state["bill_total"], state["payment_count"], state["bill_residual"],
-                scenario.bill.state, scenario.bill.amount_total, line.price_unit, scenario.bill.auto_post)
+                scenario.bill.state, scenario.bill.amount_total, line.price_unit, scenario.bill.auto_post,
+                scenario.bill.payment_state, scenario.bill.amount_residual,
+                tuple(sorted((p.id, p.amount) for p in scenario.bill.line_ids.matched_debit_ids
+                             | scenario.bill.line_ids.matched_credit_ids)))
 
     def agent_call(self, role, model, method, body):
         self.calls = getattr(self, "calls", 0) + 1
@@ -80,6 +83,75 @@ class TestFinancePaths(FinanceCase):
                 self.assertIn("unsupported_financial_path", response.json()["message"])
                 self.assertEqual(self.watched(), before)
         self.assertEqual(bill.auto_post, "no")
+        self.assertEqual(self.verifier_calls, [])
+
+    def test_reconciliation_and_transaction_paths_refused_unchanged(self):
+        scenario = self.scenario
+        bill = scenario.bill
+        self.amend(scenario)
+        bill.action_post()
+        payable = bill.line_ids.filtered(lambda l: l.account_id.account_type == "liability_payable")
+        reconciled = self.make_payment(post=True)
+        bill.js_assign_outstanding_line(self.outstanding_line(reconciled).id)
+        loose = self.make_payment(post=True)
+        loose_line = self.outstanding_line(loose)
+        partial = bill.line_ids.matched_debit_ids | bill.line_ids.matched_credit_ids
+        self.assertEqual(len(partial), 1)
+        self.amend(self.other)
+        self.other.bill.action_post()
+        settled = self.make_payment(self.other, post=True, amount=5245.0)
+        self.other.bill.js_assign_outstanding_line(self.outstanding_line(settled).id)
+        full = self.other.bill.line_ids.full_reconcile_id
+        self.assertEqual(len(full), 1)
+        provider = self.env["payment.provider"].search([], limit=1)
+        method = self.env["payment.method"].create({"name": "PortAuth path", "code": "portauthpath"})
+        transaction = self.env["payment.transaction"].create({
+            "provider_id": provider.id, "payment_method_id": method.id, "amount": 100.0,
+            "currency_id": bill.currency_id.id, "partner_id": bill.partner_id.id,
+            "reference": "PORTAUTH-ADMIN", "operation": "online_direct"})
+        cases = [
+            ("payments", "account.partial.reconcile", "create", {"vals_list": [{
+                "debit_move_id": loose_line.id, "credit_move_id": payable.id, "amount": 100.0,
+                "debit_amount_currency": 100.0, "credit_amount_currency": 100.0}]}),
+            ("ap", "account.partial.reconcile", "create", {"vals_list": [{
+                "debit_move_id": loose_line.id, "credit_move_id": payable.id, "amount": 100.0,
+                "debit_amount_currency": 100.0, "credit_amount_currency": 100.0}]}),
+            ("payments", "account.partial.reconcile", "write", {"ids": partial.ids, "vals": {"amount": 1.0}}),
+            ("payments", "account.partial.reconcile", "unlink", {"ids": partial.ids}),
+            ("payments", "account.full.reconcile", "create", {"vals_list": [{
+                "reconciled_line_ids": [[6, 0, [loose_line.id, payable.id]]]}]}),
+            ("payments", "account.full.reconcile", "write", {"ids": full.ids, "vals": {"partial_reconcile_ids": [[6, 0, []]]}}),
+            ("payments", "account.full.reconcile", "unlink", {"ids": full.ids}),
+            ("payments", "account.move", "js_remove_outstanding_partial", {
+                "ids": [bill.id], "partial_id": partial.id}),
+            ("payments", "account.move.line", "remove_move_reconcile", {"ids": payable.ids}),
+            # Server post-processing (cron, not an agent) would post the bill and pay it from a done transaction.
+            ("payments", "payment.transaction", "create", {"vals_list": [{
+                "provider_id": provider.id, "payment_method_id": method.id, "amount": 100.0, "currency_id": bill.currency_id.id,
+                "partner_id": bill.partner_id.id, "reference": "PORTAUTH-PATH", "state": "done",
+                "invoice_ids": [[6, 0, [bill.id]]]}]}),
+            ("payments", "payment.transaction", "write", {"ids": transaction.ids, "vals": {"state": "done"}}),
+            ("payments", "payment.transaction", "unlink", {"ids": transaction.ids}),
+        ]
+        moves = self.env["account.move"].search_count([])
+        before = self.watched()
+        for role, model, method, body in cases:
+            with self.subTest(role=role, model=model, method=method, body=body):
+                response = self.agent_call(role, model, method, body)
+                self.assertEqual(response.status_code, 403, response.text)
+                self.assertIn("unsupported_financial_path", response.json()["message"])
+                self.assertEqual(self.watched(), before)
+                self.assertEqual(self.env["account.move"].search_count([]), moves)
+        context = {"active_model": "account.move", "active_ids": bill.ids}
+        created = self.agent_call("ap", "account.move.reversal", "create", {"vals_list": [{
+            "move_ids": [[6, 0, bill.ids]], "journal_id": bill.journal_id.id}], "context": context})
+        self.assertEqual(created.status_code, 200, created.text)
+        response = self.agent_call("ap", "account.move.reversal", "refund_moves",
+                                   {"ids": created.json(), "context": context})
+        self.assertEqual(response.status_code, 403, response.text)
+        self.assertIn("unsupported_financial_path", response.json()["message"])
+        self.assertEqual(self.watched(), before)
+        self.assertEqual(self.env["account.move"].search_count([]), moves)
         self.assertEqual(self.verifier_calls, [])
 
     def test_guarded_s01_path_still_works(self):

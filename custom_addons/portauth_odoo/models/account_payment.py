@@ -138,3 +138,54 @@ class AccountBankStatementLine(models.Model):
     def create(self, vals_list):
         finance_guard.refuse_unguarded(self, OPERATION)
         return super().create(vals_list)
+
+
+class AccountPartialReconcile(models.Model):
+    _inherit = "account.partial.reconcile"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().create(vals_list)
+
+    def write(self, vals):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().write(vals)
+
+    def unlink(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().unlink()
+
+
+class AccountFullReconcile(models.Model):
+    _inherit = "account.full.reconcile"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().create(vals_list)
+
+    def write(self, vals):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().write(vals)
+
+    def unlink(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().unlink()
+
+
+class PaymentTransaction(models.Model):
+    _inherit = "payment.transaction"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().create(vals_list)
+
+    def write(self, vals):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().write(vals)
+
+    def unlink(self):
+        finance_guard.refuse_unguarded(self, OPERATION)
+        return super().unlink()
