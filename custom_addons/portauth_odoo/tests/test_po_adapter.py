@@ -1,4 +1,5 @@
 from unittest.mock import patch
+import itertools
 
 from odoo.exceptions import AccessError
 from odoo.addons.portauth_odoo import guard, ingress
@@ -10,6 +11,10 @@ from .common import IngressCase
 
 
 class TestPOLineAdapter(IngressCase):
+    def setUp(self):
+        super().setUp()
+        self.write_keys = itertools.count(1)
+
     def allow(self, **kwargs):
         return AuthorizationResult(True, "audit-allow")
 
@@ -26,7 +31,7 @@ class TestPOLineAdapter(IngressCase):
         if context is not None:
             body["context"] = context
         return self.call(self.agent_key, "purchase.order.line", "write", body,
-                         chain=self.valid_chain(), key="po-attempt")
+                         chain=self.valid_chain(), key=f"po-attempt-{next(self.write_keys)}")
 
     def assert_price(self, price):
         self.line.invalidate_recordset()
@@ -37,6 +42,23 @@ class TestPOLineAdapter(IngressCase):
         response = self.write({"price_unit": 52.45})
         self.assertEqual(response.status_code, 200, response.text)
         self.assert_price(52.45)
+
+    def test_authenticated_agent_can_look_up_native_evidence_without_mutation_headers(self):
+        self.patch(guard, "authorize", self.allow)
+        response = self.write({"price_unit": 52.45})
+        self.assertEqual(response.status_code, 200, response.text)
+        lookup = self.call(self.agent_key, "portauth.decision", "lookup_native", {
+            "idempotency_key": self.idempotency_key("po-attempt-1"),
+        })
+        self.assertEqual(lookup.status_code, 200, lookup.text)
+        native = lookup.json()
+        self.assertEqual(native["status"], "PERMIT")
+        self.assertEqual(native["audit_record_id"], "audit-allow")
+        self.assertNotEqual(native["decision_id"], native["audit_record_id"])
+        # HttpCase deliberately shares one transaction across requests, so its
+        # post-commit callback cannot fire until the case ends. Lifecycle tests
+        # use real commits and assert the committed outcome separately.
+        self.assertEqual(native["outcome"], "pending")
 
     def test_7_8_percent_is_denied_with_audit_and_constraint(self):
         self.patch(guard, "authorize", self.enforce_price)

@@ -97,7 +97,9 @@ class PurchaseOrderLine(models.Model):
         headers = guard.request_headers(OPERATION)
         with self.env.cr.savepoint():
             resource, context, price, product, snapshot = self._portauth_candidate(vals, headers)
-            guard.require_authorized(self.env, OPERATION, resource, context)
+            authorization = guard.require_authorized(self.env, OPERATION, resource, context)
+            if authorization.replayed:
+                return authorization.business_result if authorization.business_result is not None else True
             result = super().write(vals)
             # Flush recomputations before comparing what was actually persisted
             # with the action the engine allowed. No second verifier call.
@@ -111,4 +113,5 @@ class PurchaseOrderLine(models.Model):
                     != context["substituteAttributes"]
                     or order.currency_id.compare_amounts(order.amount_total, context["amount"]) != 0):
                 guard.reject(OPERATION, "authorized_state_changed", headers=headers)
+            guard.remember_result(self.env, authorization, result)
             return result

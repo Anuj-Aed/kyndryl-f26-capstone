@@ -7,7 +7,7 @@ from odoo.exceptions import AccessError
 from portauth_chain.authorization import AuthorizationResult, authorize
 from portauth_chain.denials import denial_message
 
-from . import ingress
+from . import evidence, ingress
 
 VERIFIER_TIMEOUT = 2.0
 
@@ -31,10 +31,24 @@ def require_authorized(env, operation, resource, context):
     presenter = env.user.sudo().portauth_agent_id
     if not presenter:
         reject(operation, "agent_identity_missing", headers=headers)
-    result = authorize(credentials=headers.chain, presenter_id=presenter, operation=operation,
-                       resource=resource, context=context, idempotency_key=headers.idempotency_key,
-                       engine_url=os.environ.get("PORTAUTH_ENGINE_URL", "http://portauth-engine:3200"),
-                       timeout=VERIFIER_TIMEOUT)
+    result = evidence.authorize_once(
+        env,
+        headers=headers,
+        presenter_id=presenter,
+        operation=operation,
+        resource=resource,
+        context=context,
+        authorize_call=lambda: authorize(
+            credentials=headers.chain, presenter_id=presenter, operation=operation,
+            resource=resource, context=context, idempotency_key=headers.idempotency_key,
+            engine_url=os.environ.get("PORTAUTH_ENGINE_URL", "http://portauth-engine:3200"),
+            timeout=VERIFIER_TIMEOUT,
+        ),
+    )
     if not result.allowed:
         reject(operation, result.error, result=result, headers=headers)
     return result
+
+
+def remember_result(env, authorization, value):
+    evidence.remember_business_result(env.registry, authorization, value)
