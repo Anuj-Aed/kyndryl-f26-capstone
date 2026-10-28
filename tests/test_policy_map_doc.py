@@ -12,6 +12,7 @@ REFUSALS = (
     "unsupported_post_route", "unsupported_financial_path", "account.move._post",
     "account.move", "account.move.line", "account.payment", "account.bank.statement.line",
     "account.partial.reconcile", "account.full.reconcile", "payment.transaction",
+    "account.payment.method.line",
 )
 
 

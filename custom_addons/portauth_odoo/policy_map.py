@@ -54,15 +54,21 @@ POLICY_MAP = (
         "operation": "vendor_payment:register",
         "resource": "/vendor-bills/{bill-id}/payments",
         "state_read": (
-            "The wizard's bill, journal, amount, currency, partner and payment date, "
-            "and the posted bill's residual, payment state and purchase order relation."
+            "The wizard's bill, journal and journal type, amount, payment difference, company, currency, "
+            "partner, partner bank and payment date; the posted bill's residual, payment state, company, "
+            "currency, vendor and purchase order relation; and the leaf credential's journalCode "
+            "constraint and lifetime."
         ),
         "context_fields": (
             "vendorRef", "amount", "priceIncreasePct", "authorizationContext", "billId", "journalCode",
         ),
         "constraints_checked": (
-            "The bill post checks, with amount taken from the wizard and capped at 8000; "
-            "journalCode is BNK1; the d3 credential is still valid, which is at most 30 minutes "
+            "Before the verifier, the adapter refuses locally unless the leaf is d3-shaped (exactly one "
+            "journalCode list and a lifetime of at most 1800 seconds, else payment_scope_missing), the "
+            "amount equals the bill's residual with no payment difference, the wizard's company, currency, "
+            "vendor and partner bank match the bill, and the journal is a bank or cash journal. "
+            "The verifier then applies the bill post checks, with amount taken from the wizard and capped "
+            "at 8000; journalCode is BNK1; the d3 credential is still valid, which is at most 30 minutes "
             "from issue."
         ),
         "downstream_records": (
