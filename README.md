@@ -101,6 +101,7 @@ The smoke test checks the services, OPA, the seed, the tests, and both demo case
 
 One root credential and three delegations (coordinator → procurement → AP → payments), each narrower than its parent.
 - Profiles: [`portauth_chain/profiles.py`](portauth_chain/profiles.py)
+- Agent wallet and delegator: [`docs/agent-wallet.md`](docs/agent-wallet.md)
 - Example root: [`examples/root-credential.json`](examples/root-credential.json)
 - PortAuth findings: [`BASELINE.md`](BASELINE.md)
 

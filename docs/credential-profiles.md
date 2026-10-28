@@ -47,6 +47,8 @@ PortAuth keeps only its own claims (see [BASELINE.md](../BASELINE.md)). The sign
 
 Each child has `iss` equal to its parent's `sub`, `delegatedFrom` equal to its parent's `jti`, and the same `aud`. [`check_attenuation`](../portauth_chain/attenuation.py) repeats PortAuth's "no wider than parent" rule and also rejects a child that outlives its parent. `tests/test_profiles.py` runs it on every link.
 
+Agents can load a chain and their signing key with the [`Wallet`](../portauth_chain/wallet.py), then mint and append a narrower child with the [`Delegator`](../portauth_chain/delegator.py). See [Agent wallet and delegator](agent-wallet.md) for the API and its trust boundary.
+
 ## Context fields each protected action must send
 
 PortAuth applies every constraint in the leaf credential to every action, and treats a missing field as a deny. `request_context()` builds the common part.
