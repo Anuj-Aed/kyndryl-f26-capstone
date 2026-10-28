@@ -96,14 +96,39 @@ class TestFinanceScenario(TransactionCase):
         self.assertEqual(self.Scenario.scenario_state("ns-one"), BASELINE_STATE)
         self.assertEqual(self.Scenario.scenario_state("ns-two"), BASELINE_STATE)
 
+    def footprint(self, namespace):
+        """Counts of everything a namespace could have created, read in the current transaction."""
+        env = self.env
+        return {
+            "orders": env["purchase.order"].search_count([("name", "=", "PO-" + namespace)]),
+            "scenarios": self.Scenario.search_count([("namespace", "=", namespace)]),
+            "partners": env["res.partner"].search_count([("name", "like", f"[{namespace}]")]),
+            "products": env["product.product"].with_context(active_test=False).search_count(
+                [("name", "like", f"[{namespace}]")]),
+            "bills": env["account.move"].search_count([("ref", "like", f"-{namespace}")]),
+            "keys": env["res.users.apikeys"].sudo().search_count(
+                [("name", "=", "PortAuth simulation " + namespace)]),
+        }
+
+    def rejected(self, request):
+        """True when prepare_scenario raised ValidationError.
+
+        Deliberately not assertRaises: that wraps the call in a savepoint and rolls
+        it back, so a create made before validation would no longer be visible.
+        """
+        try:
+            self.Scenario.prepare_scenario(request)
+        except ValidationError:
+            return True
+        return False
+
     def test_existing_namespace_is_rejected_without_new_records(self):
         self.prepare()
-        with self.assertRaises(ValidationError):
-            self.prepare()
-        self.assertEqual(self.env["purchase.order"].search_count([("name", "=", "PO-ns-one")]), 1)
-        self.assertEqual(self.env["res.users.apikeys"].sudo().search_count(
-            [("name", "=", "PortAuth simulation ns-one")]), 4)
-        self.assertEqual(self.Scenario.search_count([("namespace", "=", "ns-one")]), 1)
+        before = self.footprint("ns-one")
+        self.assertEqual(before, {"orders": 1, "scenarios": 1, "partners": 1, "products": 2,
+                                  "bills": 1, "keys": 4})
+        self.assertTrue(self.rejected(scenario_request("ns-one")))
+        self.assertEqual(self.footprint("ns-one"), before)
 
     def test_invalid_request_creates_nothing(self):
         def mutate(path, value):
@@ -121,19 +146,21 @@ class TestFinanceScenario(TransactionCase):
             "tax": mutate(("order", "tax_pct"), "1.00"),
             "freight": mutate(("order", "freight"), "5.00"),
             "extra key": extra,
-            "bad namespace": scenario_request("../etc"),
             "currency": mutate(("offer", "currency"), "EUR"),
             "same product": mutate(("offer", "product_ref"), "KEYBOARD-STANDARD"),
             "vendor": mutate(("policy", "vendor_ref"), "V-OTHER"),
             "bill state": mutate(("bill", "state"), "posted"),
             "quantity": mutate(("offer", "quantity"), 99),
         }
+        empty = dict.fromkeys(self.footprint("ns-bad"), 0)
         for label, request in cases.items():
-            with self.subTest(label), self.assertRaises(ValidationError):
-                self.Scenario.prepare_scenario(request)
-        self.assertFalse(self.env["purchase.order"].search([("name", "in", ["PO-ns-bad", "PO-../etc"])]))
-        self.assertFalse(self.Scenario.search([("namespace", "in", ["ns-bad", "../etc"])]))
-        self.assertFalse(self.env["res.partner"].search([("name", "like", "[ns-bad]")]))
+            with self.subTest(label):
+                self.assertTrue(self.rejected(request))
+                self.assertEqual(self.footprint("ns-bad"), empty)
+        with self.subTest("bad namespace"):
+            self.assertTrue(self.rejected(scenario_request("../etc")))
+            self.assertFalse(self.env["purchase.order"].search([("name", "=", "PO-../etc")]))
+            self.assertFalse(self.Scenario.search([("namespace", "=", "../etc")]))
 
     def test_lifecycle_posts_and_pays_without_manual_steps(self):
         binding = self.prepare()
