@@ -51,3 +51,50 @@ exit 0
             self.assertEqual(observed, {'public_exists': True, 'owned_by_user': True,
                                         'public_mode': 0o755, 'parent_mode': 0o700})
             self.assertTrue((root / '.portauth/private-probe').is_file())
+
+    def test_integrated_stack_prepares_supplier_bind_before_its_first_consumer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scripts = root / 'scripts'
+            scripts.mkdir()
+            shutil.copyfile(Path('scripts/setup_integrated_stack.sh'), scripts / 'setup_integrated_stack.sh')
+            for name in ('setup_environment.sh', 'setup_guard_demo.sh', 'seed_canonical.sh'):
+                (scripts / name).write_text('#!/bin/sh\n(umask 077; mkdir -p .portauth)\n')
+            binaries = root / 'bin'
+            binaries.mkdir()
+            docker = binaries / 'docker'
+            docker.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+if 'up' in sys.argv and 'brenner-jwks' in sys.argv:
+    public = Path('.portauth/brenner/jwks')
+    record = {'public_exists': public.is_dir()}
+    if public.is_dir():
+        record.update(owned_by_user=public.stat().st_uid == os.getuid(),
+                      public_mode=public.stat().st_mode & 0o777,
+                      parent_mode=public.parent.stat().st_mode & 0o777)
+    Path('supplier-start-probe.json').write_text(json.dumps(record))
+""")
+            docker.chmod(0o755)
+            python = binaries / 'setup-python'
+            python.write_text("""#!/usr/bin/env python3
+import sys
+from pathlib import Path
+if sys.argv[1:3] == ['-m', 'brenner.setup']:
+    public = Path('.portauth/brenner/jwks')
+    # Exercise the exact filesystem operations that failed in hosted CI.
+    public.chmod(0o755)
+    target = public / 'buyer_issuer.json'
+    target.write_text('{}')
+    target.chmod(0o644)
+""")
+            python.chmod(0o755)
+            result = subprocess.run(['bash', str(scripts / 'setup_integrated_stack.sh')], cwd=root,
+                                    env={**os.environ, 'PATH': str(binaries) + os.pathsep + os.environ['PATH'],
+                                         'PORTAUTH_PYTHON': str(python)},
+                                    capture_output=True, text=True, timeout=15)
+            observed = json.loads((root / 'supplier-start-probe.json').read_text())
+            self.assertEqual(observed, {'public_exists': True, 'owned_by_user': True,
+                                        'public_mode': 0o755, 'parent_mode': 0o700})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / '.portauth/brenner/jwks/buyer_issuer.json').stat().st_mode & 0o777, 0o644)

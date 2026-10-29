@@ -21,6 +21,10 @@ wait_timeout=300
 bash scripts/setup_environment.sh
 bash scripts/setup_guard_demo.sh
 bash scripts/seed_canonical.sh
+# Docker creates missing bind sources as root on Linux. Prepare the supplier's
+# public key directory as the caller before starting either of its consumers.
+(umask 077; mkdir -p .portauth/brenner/jwks)
+chmod 755 .portauth/brenner/jwks
 docker compose --profile guard-demo --profile brenner up -d --build --wait --wait-timeout "$wait_timeout" \
   brenner-db brenner-jwks brenner-engine
 "$test_python" -m brenner.setup --source .portauth/jwks --register

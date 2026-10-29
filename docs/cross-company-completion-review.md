@@ -126,3 +126,20 @@ private parent and a public-only JWKS directory. The clean-start regression
 fails against the old script and passes with the fix; all 273 host tests pass.
 This fixes a confirmed startup issue, but is not a claim that the two hosted
 failures have cleared. Inspect their logs or the new hosted run before merging.
+
+### Brenner JWKS clean-start correction
+
+A subsequent hosted run reached Brenner trust setup and failed at
+`args.output.chmod(0o755)` with `PermissionError` for
+`.portauth/brenner/jwks`. The initial clean-start fix covered Caldwell's public
+key mount but missed this separate supplier bind source. The integrated setup
+now creates it as the invoking user before either supplier consumer starts.
+The parent is private; the public JWKS directory remains 0755 and snapshots 0644.
+
+The new startup-order regression fails against the previous script and passes
+as an unprivileged user in a Linux container. Actual `brenner.setup` against the
+live issuer also succeeds in a fresh user-owned directory and writes four
+public-only snapshots. All 274 host tests pass. All four generated Compose bind
+mounts were inspected: they reference just the two directories now prepared
+before their first consumers. Hosted success remains to be confirmed on this
+new revision; this correction does not weaken permissions or use root setup.
