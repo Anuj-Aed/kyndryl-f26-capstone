@@ -1,0 +1,54 @@
+# Opt-in local supplier Odoo. Joins the existing verifier network and leaves
+# Caldwell, the issuer, both engines, and the original receiver untouched.
+services:
+  brenner-odoo-db:
+    image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: odoo
+    volumes:
+      - brenner-odoo-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U odoo -d postgres]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  brenner-odoo:
+    build:
+      context: .
+      dockerfile: docker/brenner/odoo.Dockerfile
+    depends_on:
+      brenner-odoo-db:
+        condition: service_healthy
+    environment:
+      HOST: brenner-odoo-db
+      USER: odoo
+      PASSWORD: odoo
+      PYTHONPATH: /opt/brenner/dependencies:/opt/capstone
+      BRENNER_ENGINE_URL: http://brenner-engine:3200
+      BRENNER_ADMIN_KEY: ${BRENNER_ADMIN_KEY:-brenner-setup-dev-only}
+      BRENNER_ROOT_JWKS_FILE: /srv/jwks/buyer_issuer.json
+    command: [odoo, --database=brenner_trial, --db-filter=^brenner_trial$, --no-database-list]
+    ports:
+      - "127.0.0.1:8070:8069"
+    volumes:
+      - ./custom_addons:/mnt/extra-addons:ro
+      - ./portauth_chain:/opt/capstone/portauth_chain:ro
+      - ./brenner:/opt/capstone/brenner:ro
+      - ./.portauth/brenner/jwks:/srv/jwks:ro
+      - brenner-odoo-web-data:/var/lib/odoo
+    networks: [default, portauth-shared]
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8069/health', timeout=3).read()"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
+      start_period: 15s
+networks:
+  portauth-shared:
+    external: true
+    name: ${PORTAUTH_SHARED_NETWORK:-kyndryl-f26-capstone_default}
+volumes:
+  brenner-odoo-db-data:
+  brenner-odoo-web-data:
