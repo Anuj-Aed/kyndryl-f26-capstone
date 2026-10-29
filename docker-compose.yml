@@ -138,7 +138,80 @@ services:
       timeout: 5s
       retries: 20
 
+  # W9 services are opt-in and do not modify Caldwell's configuration or data.
+  brenner-db:
+    profiles: [brenner]
+    image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    environment:
+      POSTGRES_DB: brenner
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: brenner-dev-only
+    volumes:
+      - brenner-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d brenner"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  brenner-jwks:
+    profiles: [brenner]
+    image: odoo:19.0@sha256:dd9013e669caaa23d26765dc55814655eaeecca7cfc2c265dbabae913bce22fd
+    entrypoint: [python3, -m, http.server, "8080", --bind, 0.0.0.0, --directory, /srv/jwks]
+    volumes:
+      - ./.portauth/brenner/jwks:/srv/jwks:ro
+
+  brenner-engine:
+    profiles: [brenner]
+    build:
+      context: .
+      dockerfile: docker/brenner/engine.Dockerfile
+      args:
+        PORTAUTH_SOURCE_COMMIT: *portauth-commit
+    environment:
+      PORT: 3200
+      NODE_ENV: development
+      DATABASE_URL: postgresql://postgres:brenner-dev-only@brenner-db:5432/brenner
+      DB_SSL: "false"
+      ADMIN_API_KEY: ${BRENNER_ENGINE_ADMIN_KEY:-brenner-admin-dev-only}
+      PORTAUTH_EVALUATOR_ID: http://brenner-engine:3200
+      PORTAUTH_TIER1_REVOCATION_FAILURE_MODE: closed
+      PORTAUTH_TIER1_REVOCATION_TIMEOUT_MS: 1000
+    depends_on:
+      brenner-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3400:3200"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3200/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  brenner:
+    profiles: [brenner]
+    build:
+      context: .
+      dockerfile: docker/brenner/Dockerfile
+    environment:
+      BRENNER_STATE_DB: /state/supplier.db
+      BRENNER_ENGINE_URL: http://brenner-engine:3200
+      BRENNER_ROOT_KID: ${BRENNER_ROOT_KID:-http://portauth-issuer:3100/buyer-1}
+    volumes:
+      - ./.portauth/brenner/state:/state
+    ports:
+      - "127.0.0.1:3300:3300"
+    depends_on:
+      brenner-engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3300/health', timeout=2).read()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
 volumes:
   odoo-db-data:
   odoo-web-data:
   portauth-db-data:
+  brenner-db-data:
