@@ -1,0 +1,8 @@
+**
+!brenner/
+!brenner/**
+!portauth_chain/
+!portauth_chain/**
+!requirements.txt
+**/__pycache__
+**/*.pyc
