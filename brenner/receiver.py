@@ -88,13 +88,15 @@ class Receiver:
                                                      originalPrice=float(money(data["original_price"])), currency=data["currency"]))
             if payment:
                 context["journalCode"] = payment["journal_code"]
+                context["billId"] = payment["bill_ref"]
             fingerprint = hashlib.sha256(json.dumps([route, body, list(chain)], sort_keys=True).encode()).hexdigest()
             cached = db.execute("SELECT * FROM receipts WHERE namespace=? AND key=?", (namespace, key)).fetchone()
             if cached and cached["fingerprint"] != fingerprint:
                 return finish("DENY", "idempotency_conflict")
             try:
                 result = self.verifier(credentials=list(chain), presenter_id=presenter, operation=operation,
-                                       resource=f"/purchase-orders/{quote(data['po_ref'], safe='')}/lines/{quote(data['line_id'], safe='')}",
+                                       resource=(f"/purchase-orders/{quote(data['po_ref'], safe='')}/lines/{quote(data['line_id'], safe='')}"
+                                                 if action == "accept" else f"/vendor-bills/{quote(payment['bill_ref'], safe='')}/payments"),
                                        context=context, idempotency_key=key, engine_url=self.engine_url, timeout=2.0)
             except Exception:
                 return finish("ERROR", "verifier_unavailable", http=503, outcome="not_committed")
@@ -102,7 +104,7 @@ class Receiver:
             if not result.allowed:
                 reason = {"issuer_untrusted": "untrusted_issuer"}.get(result.error, result.error or "authorization_denied")
                 for constraint in result.response.get("constraintResults", []):
-                    if constraint.get("pass") is False and constraint.get("field") in {"amount", "priceIncreasePct", "journalCode"}:
+                    if constraint.get("pass") is False and constraint.get("field") in {"amount", "priceIncreasePct", "journalCode", "billId"}:
                         reason = constraint["field"]
                         break
                 unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}

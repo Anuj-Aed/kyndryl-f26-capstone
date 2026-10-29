@@ -122,7 +122,10 @@ class BrennerTests(unittest.TestCase):
         status, body = self.receiver.handle("/remittance", remit, self.chain, "r3")
         self.assertEqual(status, 200)
         self.assertEqual(snapshot(self.path, self.binding)["remittance_count"], 1)
-        self.assertEqual(self.verifier.call_args.kwargs["operation"], "vendor_remittance:send")
+        sent = self.verifier.call_args.kwargs
+        self.assertEqual(sent["operation"], "vendor_remittance:send")
+        self.assertEqual(sent["resource"], "/vendor-bills/BILL-1/payments")
+        self.assertEqual(sent["context"]["billId"], "BILL-1")
 
     def test_helpers_return_stored_native_results(self):
         _, response = self.accept()
