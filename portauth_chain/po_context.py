@@ -16,6 +16,9 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 
+BILL_ID = re.compile(r"[1-9][0-9]{0,17}")
+
+
 class ProfileError(ValueError):
     """A credential cannot supply an unambiguous PO authorization baseline."""
 
@@ -49,7 +52,8 @@ def _unique_object(pairs):
     return result
 
 
-def _project(token: str) -> Baseline:
+def _claims(token: str) -> dict:
+    """Decode a token's payload without verifying it; raises ProfileError on any malformation."""
     try:
         if not isinstance(token, str) or len(token) > 32768:
             raise ProfileError("invalid token")
@@ -64,6 +68,15 @@ def _project(token: str) -> Baseline:
         constraints = claims["constraints"]
         if not isinstance(constraints, list) or any(not isinstance(c, dict) for c in constraints):
             raise ProfileError("invalid constraints")
+        return claims
+    except (KeyError, TypeError, ValueError, UnicodeError, RecursionError, binascii.Error):
+        # Credentials and their contents must never leak into an exception.
+        raise ProfileError("invalid credential") from None
+
+
+def _project(token: str) -> Baseline:
+    try:
+        constraints = _claims(token)["constraints"]
 
         def constraint(field):
             matches = [c for c in constraints if c.get("field") == "authorizationContext." + field]
@@ -102,6 +115,21 @@ def baseline_from_chain(chain: tuple[str, ...] | list[str]) -> Baseline:
     if _project(chain[-1]) != root:
         raise ProfileError("root and leaf authorization bindings differ")
     return root
+
+
+def bill_binding_from_chain(chain: tuple[str, ...] | list[str]) -> str:
+    """The exact bill id the leaf credential is bound to; never an authorization decision."""
+    if not isinstance(chain, (tuple, list)) or not chain:
+        raise ProfileError("missing credential chain")
+    matches = [c for c in _claims(chain[-1])["constraints"] if c.get("field") == "billId"]
+    if len(matches) != 1:
+        raise ProfileError("missing or ambiguous bill binding")
+    binding = matches[0]
+    value = binding.get("pattern")
+    if (binding.get("type") != "StringPatternConstraint" or binding.get("matchType") != "exact"
+            or not isinstance(value, str) or not BILL_ID.fullmatch(value)):
+        raise ProfileError("invalid bill binding")
+    return value
 
 
 def price_increase_pct(proposed_price: object, original_price: object) -> float:

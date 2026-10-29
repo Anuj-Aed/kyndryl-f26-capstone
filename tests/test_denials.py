@@ -11,6 +11,11 @@ class DenialMessageTests(unittest.TestCase):
         args.update(changes)
         return denial_message("purchase_order:write_line", AuthorizationResult(**args), secrets=("private-key",))
 
+    def test_bill_binding_failure_names_the_safe_field(self):
+        result = AuthorizationResult(False, "audit-bill", error="constraint_violation", response={
+            "constraintResults": [{"field": "billId", "pass": False, "expected": "42", "actual": "43"}]})
+        self.assertIn("constraint=billId", denial_message("vendor_payment:register", result))
+
     def test_constraint_failure_includes_audit_field_expected_and_actual(self):
         msg = self.message(response={"constraintResults": [{"type": "NumericLimitConstraint",
             "field": "priceIncreasePct", "pass": False, "expected": "lte 5", "actual": 7.8}]})

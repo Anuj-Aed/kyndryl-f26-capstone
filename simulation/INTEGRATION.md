@@ -5,8 +5,12 @@ the six functions below alongside the completed WBS features. The bridge maps
 seed/lifecycle, state-read, native evidence, and vendor payload interfaces
 whose schemas the WBS does not specify. Do not implement authorization or
 predicted business outcomes in this adapter. The runtime HTTP client and role
-workflows are already implemented. There is no bundled production bridge in
-this checkout because its underlying WBS capabilities remain incomplete.
+workflows are implemented. The bundled composition is `simulation.wbs_bridge`;
+[PROVIDERS.md](PROVIDERS.md) defines its configurable Finance/Evidence/Vendor
+helper interfaces. Those live provider implementations and Finance's exact-bill
+profile extension remain component dependencies; the bridge fails preflight
+until they are available. See the governing
+[version 1.1 contract](../docs/kyndryl-integration-contracts-v1.md).
 
 ## `preflight() -> dict`
 

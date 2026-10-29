@@ -7,11 +7,12 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from http.client import HTTPException
 from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from portauth_chain.header import encode_chain
 
@@ -43,6 +44,8 @@ class ActionResult:
             raise IntegrationError("service returned no native decision/audit identifier")
         if self.status == "DENY" and not self.constraint:
             raise IntegrationError("denial did not identify a constraint or verification reason")
+        if self.status == "PERMIT" and self.constraint:
+            raise IntegrationError("permit must not report a failing constraint")
 
 
 class Backend(Protocol):
@@ -53,18 +56,26 @@ class Backend(Protocol):
     def export_evidence(self, binding: dict, actions: list[dict]) -> dict: ...
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def http_json(url, body=None, headers=None, timeout=10, opener=None):
     parts = urlsplit(url)
-    if parts.scheme not in {"http", "https"} or not parts.netloc or parts.username or parts.password:
+    if (parts.scheme not in {"http", "https"} or not parts.netloc or parts.username or parts.password
+            or parts.query or parts.fragment):
         raise IntegrationError("invalid HTTP service URL")
     request = Request(url, data=None if body is None else json.dumps(body, allow_nan=False).encode(),
                       headers={"Content-Type": "application/json", **(headers or {})})
     try:
-        with (opener or urlopen)(request, timeout=timeout) as response:
+        with (opener or build_opener(_NoRedirect()).open)(request, timeout=timeout) as response:
             status, raw = response.status, response.read(4 * 1024 * 1024 + 1)
     except HTTPError as exc:
         try:
             status, raw = exc.code, exc.read(4 * 1024 * 1024 + 1)
+        except (OSError, TimeoutError, HTTPException):
+            raise IntegrationError("HTTP error response could not be read; outcome may be uncertain") from None
         finally:
             exc.close()
     except (URLError, OSError, TimeoutError, HTTPException):
@@ -87,6 +98,7 @@ class LiveBackend:
         self.odoo = self.env.get("PORTAUTH_ODOO_URL", "http://localhost:8069").rstrip("/")
         self.vendor = self.env.get("PORTAUTH_BRENNER_URL", "http://localhost:3300").rstrip("/")
         self.wizards = {}
+        self.wizard_inputs = {}
 
     def preflight(self):
         if self.bridge is None:
@@ -137,15 +149,21 @@ class LiveBackend:
         elif action == "pay":
             # Repeated calls reuse the same wizard and exact logical action/key.
             wizard_key = (binding["namespace"], key)
+            inputs = (binding["database"], binding["bill_id"], binding["journal_ids"][proposal["journal_code"]],
+                      Decimal(proposal["total"]), tuple(chain))
+            if wizard_key in self.wizard_inputs and self.wizard_inputs[wizard_key] != inputs:
+                raise IntegrationError("repeated payment changed its bill, journal, amount or chain; downstream actions stopped")
             if wizard_key not in self.wizards:
                 status, wizard = self.rpc(binding, "payments", "account.payment.register", "create", {
                     "vals_list": [{"journal_id": binding["journal_ids"][proposal["journal_code"]],
                                    "amount": float(proposal["total"])}],
                     "context": {"active_model": "account.move", "active_ids": [binding["bill_id"]],
                                 "active_id": binding["bill_id"]}}, chain, key + ":wizard")
-                if status != 200 or not isinstance(wizard, list) or len(wizard) != 1 or type(wizard[0]) is not int:
+                if (status != 200 or not isinstance(wizard, list) or len(wizard) != 1
+                        or type(wizard[0]) is not int or wizard[0] <= 0):
                     raise IntegrationError("payment wizard could not be prepared; protected payment was not submitted")
                 self.wizards[wizard_key] = wizard[0]
+                self.wizard_inputs[wizard_key] = inputs
             status, body = self.rpc(binding, "payments", "account.payment.register", "action_create_payments",
                                     {"ids": [self.wizards[wizard_key]], "context": {
                                         "active_model": "account.move", "active_ids": [binding["bill_id"]]}}, chain, key)

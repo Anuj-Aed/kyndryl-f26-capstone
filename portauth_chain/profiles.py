@@ -8,6 +8,7 @@ PortAuth drops custom claims; see BASELINE.md.
 from __future__ import annotations
 
 import copy
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
@@ -44,6 +45,7 @@ CLOCK_SKEW_SECONDS = 60
 EXPIRY_TZ = ZoneInfo("America/Chicago")
 EXPIRY_TIME = time(17, 0)
 FRIDAY = 4
+BILL_ID_PATTERN = re.compile(r"[1-9][0-9]{0,17}")
 
 KNOWN_CONSTRAINT_TYPES = frozenset(
     {
@@ -174,10 +176,17 @@ def d1_claims(root: dict[str, Any], now: datetime) -> dict[str, Any]:
     return delegate(root, AGENTS["procurement"], root["permissions"], constraints, now)
 
 
-def d2_claims(d1: dict[str, Any], now: datetime) -> dict[str, Any]:
-    """Procurement → Accounts Payable: may no longer change the PO."""
+def d2_claims(d1: dict[str, Any], now: datetime, *, bill_id: str | None = None) -> dict[str, Any]:
+    """Procurement → Accounts Payable: may no longer change the PO; optionally bound to one bill."""
     permissions = ["vendor_bill:post", "vendor_payment:register", "vendor_remittance:send"]
-    return delegate(d1, AGENTS["ap"], permissions, d1["constraints"], now)
+    constraints = list(d1["constraints"])
+    if bill_id is not None:
+        if not isinstance(bill_id, str) or not BILL_ID_PATTERN.fullmatch(bill_id):
+            raise ValueError("bill_id must be a positive decimal string")
+        constraints.append(
+            {"type": "StringPatternConstraint", "field": "billId", "matchType": "exact", "pattern": bill_id}
+        )
+    return delegate(d1, AGENTS["ap"], permissions, constraints, now)
 
 
 def d3_claims(d2: dict[str, Any], now: datetime) -> dict[str, Any]:

@@ -36,13 +36,13 @@ PortAuth keeps only its own claims (see [BASELINE.md](../BASELINE.md)). The sign
 ## d2 — Procurement → Accounts Payable
 
 - **Permissions:** `vendor_bill:post`, `vendor_payment:register`, `vendor_remittance:send`. The right to change the PO is removed.
-- **Constraints:** d1's seven, unchanged.
+- **Constraints:** d1's seven, unchanged. When minted for one bill (`d2_claims(d1, now, bill_id="103")`), it adds `StringPatternConstraint billId` exact to that bill id, a positive decimal string. Without `bill_id` there is no binding.
 - **Expiry:** d1's.
 
 ## d3 — Accounts Payable → Payments
 
 - **Permissions:** `vendor_payment:register`, `vendor_remittance:send`.
-- **Constraints:** d2's seven, with `amount` tightened to `lte 8000`. Adds `EnumeratedListConstraint journalCode` allowed `["BNK1"]`.
+- **Constraints:** d2's constraints, including its exact `billId` when present, with `amount` tightened to `lte 8000`. Adds `EnumeratedListConstraint journalCode` allowed `["BNK1"]`.
 - **Expiry:** 30 minutes from minting, and never later than d2's expiry.
 
 Each child has `iss` equal to its parent's `sub`, `delegatedFrom` equal to its parent's `jti`, and the same `aud`. [`check_attenuation`](../portauth_chain/attenuation.py) repeats PortAuth's "no wider than parent" rule and also rejects a child that outlives its parent. `tests/test_profiles.py` runs it on every link.
@@ -56,5 +56,5 @@ PortAuth applies every constraint in the leaf credential to every action, and tr
 | Action | Leaf | Fields |
 | --- | --- | --- |
 | `purchase_order:write_line` | d1 | `vendorRef`, `amount` (projected PO total), `priceIncreasePct`, `authorizationContext.{poId, lineId, originalPrice, currency}` |
-| `vendor_bill:post` | d2 | the same, with `amount` set to the bill total |
-| `vendor_payment:register` | d3 | the same, plus `journalCode`, with `amount` set to the payment amount |
+| `vendor_bill:post` | d2 | the same, with `amount` set to the bill total, plus `billId` |
+| `vendor_payment:register` | d3 | the same, plus `billId` and `journalCode`, with `amount` set to the payment amount |

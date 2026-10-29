@@ -127,6 +127,7 @@ source .portauth/keys.env
 
 The setup configures a development procurement account and rotates its demo API key. The smoke test edits the seeded RFQ and restores its initial product/price on success. Add `--exercise-outage` to test stopping and restarting the development engine. See [guard design, supported edits, and tests](docs/odoo-po-guard.md).
 
+Bill/payment guards, the canonical finance seed and the Finance provider: [`docs/odoo-finance.md`](docs/odoo-finance.md); policy map: [`docs/odoo-policy-map.md`](docs/odoo-policy-map.md).
 The guarded workflow also runs the live four-link allow and all WBS deny fixtures:
 
 ```bash

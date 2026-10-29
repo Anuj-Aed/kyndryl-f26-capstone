@@ -10,10 +10,12 @@ from pathlib import Path
 from simulation.events import Events, print_progress
 from simulation.run import main
 from simulation.tests.support import ServiceDouble
+from simulation.tests.provider_support import install_bill_profile_double
 
 
 class PortabilityTests(unittest.TestCase):
     def setUp(self):
+        install_bill_profile_double(self)
         self.temp = tempfile.TemporaryDirectory(prefix="MVP demo ")
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name) / "Caldwell 财务"

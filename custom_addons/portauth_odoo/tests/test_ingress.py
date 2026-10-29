@@ -120,7 +120,7 @@ class TestProtectedMethodsReadHeaders(common.IngressCase):
                 self.assertEqual(len(seen), 1)
                 self.assertEqual(seen[0].chain, tuple(decode_chain(self.valid_chain())))
                 self.assertEqual(seen[0].raw_chain, self.valid_chain())
-                self.assertEqual(seen[0].idempotency_key, "k-42")
+                self.assertEqual(seen[0].idempotency_key, self.idempotency_key("k-42"))
 
     def test_current_is_none_outside_a_request(self):
         self.assertIsNone(ingress.current())

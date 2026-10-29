@@ -11,6 +11,7 @@ from decimal import Decimal
 from portauth_chain.delegator import Delegator
 from portauth_chain.keys import load_private_jwk
 from portauth_chain.profiles import AGENTS
+from portauth_chain.tokens import decode_unverified
 from portauth_chain.wallet import Wallet
 from simulation.clients import IntegrationError
 from simulation.validate import COUNTS
@@ -20,7 +21,10 @@ SNAPSHOT_FIELDS = set(COUNTS) | {"po_unit_price", "product_ref", "bill_total", "
 
 
 def checked_snapshot(backend, binding):
-    state = backend.snapshot(binding)
+    return validate_snapshot(backend.snapshot(binding))
+
+
+def validate_snapshot(state):
     if not isinstance(state, dict) or not SNAPSHOT_FIELDS <= state.keys():
         raise IntegrationError("native snapshot is missing required business-state fields")
     for field in (*COUNTS, "payment_decision_count"):
@@ -48,10 +52,28 @@ class Task:
         self.pace = pace
         self.increase = f"{(Decimal(proposal['unit_price']) / Decimal(order['original_unit_price']) - 1) * 100:.1f}"
 
-    def delegate(self, parent_role, child_role, builder):
+    def require_committed(self, *checkpoints):
+        for checkpoint in checkpoints:
+            matches = [a for a in self.actions if a["checkpoint"] == checkpoint]
+            if not matches or matches[-1]["status"] != "PERMIT" or matches[-1]["outcome"] != "committed":
+                raise IntegrationError("handoff requires committed predecessor actions")
+
+    def require_role(self, role, *, bill_bound=False):
+        # Local handoff consistency only; the receivers verify the full chain.
+        claims = decode_unverified(self.chain[-1])
+        if claims.get("sub") != AGENTS[role]:
+            raise IntegrationError("role does not own the handed-off credential")
+        if bill_bound:
+            bindings = [c for c in claims.get("constraints", []) if c.get("field") == "billId"]
+            expected = {"type": "StringPatternConstraint", "field": "billId",
+                        "matchType": "exact", "pattern": str(self.binding["bill_id"])}
+            if bindings != [expected]:
+                raise IntegrationError("financial handoff must bind the exact bill")
+
+    def delegate(self, parent_role, child_role, builder, **profile_fields):
         wallet = Wallet(list(self.chain), parent_role, load_private_jwk(parent_role, self.environ))
         now = datetime.now(timezone.utc)
-        profile = builder(wallet.parent_claims, now)
+        profile = builder(wallet.parent_claims, now, **profile_fields)
         Delegator(wallet).mint_child(AGENTS[child_role], profile["permissions"], profile["constraints"], now, profile["exp"])
         self.chain = list(wallet.chain)
 
@@ -94,7 +116,8 @@ class Task:
         business_fields = SNAPSHOT_FIELDS - {"payment_decision_count"}
         if result.status == "DENY" and any(before[k] != after[k] for k in business_fields):
             raise IntegrationError("denied action changed business state")
-        if result.status == "ERROR" or (result.status == "PERMIT" and result.outcome != "committed"):
+        if (result.status == "ERROR" or (result.status == "PERMIT" and result.outcome != "committed")
+                or (result.status == "DENY" and result.outcome != "denied")):
             raise IntegrationError("action did not produce a committed business result; downstream tasks stopped")
         if result.status == "PERMIT":
             total = Decimal(self.proposal["total"])
@@ -112,4 +135,10 @@ class Task:
                 raise IntegrationError("permit did not match persisted business state; downstream tasks stopped")
             if checkpoint == "pay_repeat" and any(before[k] != after[k] for k in business_fields):
                 raise IntegrationError("repeated payment changed business state")
+            if checkpoint == "pay_repeat":
+                original = next((a for a in self.actions if a["checkpoint"] == "pay"), None)
+                if (original is None or any(original[field] != self.actions[-1][field]
+                        for field in ("idempotency_key", "decision_id", "audit_record_id", "chain_digest"))
+                        or before["payment_decision_count"] != 1 or after["payment_decision_count"] != 1):
+                    raise IntegrationError("repeated payment changed native decision identity; downstream actions stopped")
         return result.status == "PERMIT"
