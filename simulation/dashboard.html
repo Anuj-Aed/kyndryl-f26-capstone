@@ -74,7 +74,7 @@ async function poll(){
   try{
     const response=await fetch('/events',{cache:'no-store'});
     if(!response.ok)throw Error();
-    const events=await response.json();
+    const events=(await response.json()).filter(event=>event.role!=='Demo control');
     document.querySelector('#connection').textContent='Connected · updates twice a second · '+events.length+' messages';
     if(events.length!==count){
       count=events.length;

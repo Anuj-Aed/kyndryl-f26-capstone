@@ -77,7 +77,8 @@ The event log and reports retain the original machine-readable fields.
 ## Reports and lifecycle
 
 `manifest.json` records `execution_mode=step_by_step`. The public timeline records
-PAUSED and APPROVED events, and normal private evidence/report generation stays
+PAUSED and APPROVED events for diagnostics; the browser hides these presenter-control
+entries and shows the actual agent/company activity. Normal private evidence/report generation stays
 unchanged. The control token is not written into public events or manifests.
 Continue using `scripts.verify_live_run` to verify a completed run independently.
 
