@@ -7,8 +7,9 @@ calls. See [DESIGN.md](DESIGN.md) for the approved business design.
 ## Integration status
 
 The workflow, fixtures, clients, timeline, reports, and offline contracts are
-implemented. **Live execution requires completed WBS services and a seed/evidence
-bridge.** This checkout still lacks the bill/payment guards, Brenner receiver,
+implemented. The six-function `simulation.wbs_bridge` composition is included.
+**Live execution requires completed WBS services and configured provider helpers**
+as described in [PROVIDERS.md](PROVIDERS.md). This checkout still lacks the bill/payment guards, Brenner receiver,
 multi-audience issuance, and native decision models/export. The simulation
 does not replace these features or silently select test services.
 
@@ -28,9 +29,11 @@ virtual environment's `.venv\Scripts\python.exe`); module arguments are identica
 # Validate CSVs without contacting services or changing company data.
 python3 -m simulation.validate
 
-# After completing the WBS stack and implementing its integration bridge:
+# After completing the WBS stack and configuring its three provider helpers:
 source .portauth/keys.env
-export PORTAUTH_SIMULATION_BRIDGE=your_wbs_package.simulation_bridge
+export PORTAUTH_SIMULATION_BRIDGE=simulation.wbs_bridge
+# Set PORTAUTH_SIMULATION_{FINANCE,EVIDENCE,VENDOR}_PROVIDER to the actual
+# owner-supplied helper modules; see PROVIDERS.md.
 
 # Presentation: four scenarios, live browser timeline, readable pacing.
 python3 -m simulation.run --suite demo --watch --pace 1
@@ -56,7 +59,8 @@ Get-Content -LiteralPath .portauth/keys.env | ForEach-Object {
         throw "Unexpected line in keys.env"
     }
 }
-$env:PORTAUTH_SIMULATION_BRIDGE = "your_wbs_package.simulation_bridge"
+$env:PORTAUTH_SIMULATION_BRIDGE = "simulation.wbs_bridge"
+# Configure the three owner-supplied provider modules as described in PROVIDERS.md.
 .venv\Scripts\python.exe -m simulation.validate
 .venv\Scripts\python.exe -m simulation.run --suite demo --watch --pace 1
 ```
