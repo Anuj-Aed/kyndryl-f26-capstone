@@ -1,6 +1,9 @@
 """Odoo's fail-closed adapter to the shared PortAuth authorization client."""
 
 import os
+import contextvars
+
+_execution = contextvars.ContextVar("portauth_execution", default=None)
 
 from odoo.exceptions import AccessError
 
@@ -31,6 +34,18 @@ def require_authorized(env, operation, resource, context):
     presenter = env.user.sudo().portauth_agent_id
     if not presenter:
         reject(operation, "agent_identity_missing", headers=headers)
+    active = _execution.get()
+    if active is not None:
+        if active["operation"] != operation or active["resource"] != resource or active["result"] is not None:
+            reject(operation, "authorization_scope_changed", headers=headers)
+        result = evidence.authorize_claim(env, active["claim"], context=context, authorize_call=lambda: authorize(
+            credentials=headers.chain, presenter_id=presenter, operation=operation,
+            resource=resource, context=context, idempotency_key=headers.idempotency_key,
+            engine_url=os.environ.get("PORTAUTH_ENGINE_URL", "http://portauth-engine:3200"), timeout=VERIFIER_TIMEOUT))
+        active["result"] = result
+        if not result.allowed:
+            reject(operation, result.error, result=result, headers=headers)
+        return result
     result = evidence.authorize_once(
         env,
         headers=headers,
@@ -51,4 +66,37 @@ def require_authorized(env, operation, resource, context):
 
 
 def remember_result(env, authorization, value):
-    evidence.remember_business_result(env.registry, authorization, value)
+    evidence.remember_business_result(env, authorization, value)
+
+
+def execute_authorized(env, *, operation, resource, fingerprint_data, action):
+    """Replay committed requests before business-state checks; require one live authorization."""
+    headers = request_headers(operation)
+    presenter = env.user.sudo().portauth_agent_id
+    if not presenter:
+        reject(operation, "agent_identity_missing", headers=headers)
+    from portauth_chain.profiles import AGENTS
+    expected_presenter = {"vendor_bill:post": AGENTS["ap"], "vendor_payment:register": AGENTS["payments"]}.get(operation)
+    if expected_presenter and presenter != expected_presenter:
+        reject(operation, "stage_presenter_mismatch", headers=headers)
+    claim, needs_authorization = evidence.claim_action(
+        env, headers=headers, presenter_id=presenter, operation=operation,
+        resource=resource, context=fingerprint_data)
+    if not needs_authorization:
+        if claim.allowed and claim.replayed:
+            return claim.business_result
+        reject(operation, claim.error, result=claim, headers=headers)
+    state = {"claim": claim, "result": None, "operation": operation, "resource": resource}
+    token = _execution.set(state)
+    try:
+        with env.cr.savepoint():
+            value = action()
+            if state["result"] is None or not state["result"].allowed:
+                reject(operation, "authorization_missing", headers=headers)
+            remember_result(env, state["result"], value)
+            return value
+    except Exception:
+        evidence._finish(env.registry, claim._record_id, claim._attempt_id, "rolled_back")
+        raise
+    finally:
+        _execution.reset(token)

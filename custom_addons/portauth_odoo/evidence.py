@@ -80,7 +80,7 @@ def _own_cursor(registry, callback: Callable[[Any], Any]):
     raise AssertionError("unreachable")
 
 
-def _row(cr, decision_id: int | None = None, key: str | None = None):
+def _row(cr, decision_id: int | None = None, key: str | None = None, presenter_id: str | None = None):
     if decision_id is not None:
         cr.execute(
             """SELECT id, name, idempotency_key, presenter_id, request_fingerprint,
@@ -94,8 +94,8 @@ def _row(cr, decision_id: int | None = None, key: str | None = None):
             """SELECT id, name, idempotency_key, presenter_id, request_fingerprint,
                       verdict, failing_constraint, engine_audit_id,
                       engine_response_json, final_outcome, business_result_json
-                 FROM portauth_decision WHERE idempotency_key = %s""",
-            [key],
+                 FROM portauth_decision WHERE idempotency_key = %s AND presenter_id = %s""",
+            [key, presenter_id],
         )
     values = cr.fetchone()
     if not values:
@@ -122,7 +122,7 @@ def _claim(registry, *, key: str, presenter_id: str, operation: str, resource: s
                     create_uid, create_date, write_uid, write_date)
                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                        'pending', 'pending', %s, NOW(), %s, NOW())
-               ON CONFLICT (idempotency_key) DO NOTHING
+               ON CONFLICT (presenter_id, idempotency_key) DO NOTHING
                RETURNING id""",
             [
                 local_id, key, presenter_id, operation, resource, fingerprint,
@@ -131,7 +131,7 @@ def _claim(registry, *, key: str, presenter_id: str, operation: str, resource: s
             ],
         )
         inserted = cr.fetchone()
-        decision = _row(cr, decision_id=inserted[0]) if inserted else _row(cr, key=key)
+        decision = _row(cr, decision_id=inserted[0]) if inserted else _row(cr, key=key, presenter_id=presenter_id)
         return decision, bool(inserted)
 
     return _own_cursor(registry, transaction)
@@ -175,7 +175,8 @@ def _new_attempt(registry, decision_id: int, outcome: str = "pending", detail: s
 
 def _constraint(result) -> str:
     response = result.response if isinstance(result.response, dict) else {}
-    rows = response.get("constraintResults")
+    rows = [row for name in ("constraintResults", "statefulConstraintResults")
+            for row in (response.get(name) if isinstance(response.get(name), list) else [])]
     if isinstance(rows, list):
         for row in rows:
             if isinstance(row, dict) and row.get("pass") is False and isinstance(row.get("field"), str):
@@ -205,19 +206,28 @@ def _record_engine_result(registry, decision_id: int, result):
 
 def _finish(registry, decision_id: int, attempt_id: int, outcome: str, detail: str | None = None):
     def transaction(cr):
+        result_json = None
+        final_outcome = outcome
+        if outcome == "committed":
+            cr.execute("SELECT business_result_json FROM portauth_receipt WHERE decision_id = %s AND attempt_id = %s",
+                       [decision_id, attempt_id])
+            receipt = cr.fetchone()
+            final_outcome = "committed" if receipt else "rolled_back"
+            result_json = receipt[0] if receipt else None
         cr.execute(
             """UPDATE portauth_attempt
                   SET outcome = %s, finished_at = NOW(), detail = COALESCE(%s, detail),
                       write_uid = %s, write_date = NOW()
                 WHERE id = %s AND outcome = 'pending'""",
-            [outcome, detail, SUPERUSER_ID, attempt_id],
+            [final_outcome, detail, SUPERUSER_ID, attempt_id],
         )
         if cr.rowcount:
             cr.execute(
                 """UPDATE portauth_decision
-                      SET final_outcome = %s, write_uid = %s, write_date = NOW()
+                      SET final_outcome = %s, business_result_json = COALESCE(%s, business_result_json),
+                          write_uid = %s, write_date = NOW()
                     WHERE id = %s""",
-                [outcome, SUPERUSER_ID, decision_id],
+                [final_outcome, result_json, SUPERUSER_ID, decision_id],
             )
 
     _own_cursor(registry, transaction)
@@ -262,91 +272,101 @@ def _guard_result(decision: dict, *, allowed: bool, error: str | None = None,
     )
 
 
-def authorize_once(env, *, headers, presenter_id: str, operation: str, resource: str,
-                   context: dict, authorize_call: Callable[[], Any]) -> GuardResult:
-    """Authorize or reuse one logical action and attach its transaction callbacks."""
+def claim_action(env, *, headers, presenter_id, operation, resource, context):
+    """Claim stable requested inputs before adapters inspect mutable business state."""
+    # Transaction locks disappear even if the worker dies without callbacks.
+    # Hold the scope lock until business COMMIT/ROLLBACK, never wait on another owner.
+    lock_id = int.from_bytes(hashlib.sha256(_json([presenter_id, headers.idempotency_key]).encode()).digest()[:8],
+                             "big", signed=True)
+    env.cr.execute("SELECT pg_try_advisory_xact_lock(%s)", [lock_id])
+    if not env.cr.fetchone()[0]:
+        return GuardResult(False, error="idempotency_in_progress", message="The original request is still in progress"), False
     fingerprint = _fingerprint(presenter_id, operation, resource, context, headers.chain)
     decision, inserted = _claim(
-        env.registry,
-        key=headers.idempotency_key,
-        presenter_id=presenter_id,
-        operation=operation,
-        resource=resource,
-        context=context,
-        chain=headers.chain,
-        fingerprint=fingerprint,
+        env.registry, key=headers.idempotency_key, presenter_id=presenter_id,
+        operation=operation, resource=resource, context=context,
+        chain=headers.chain, fingerprint=fingerprint,
     )
-    if decision["request_fingerprint"] != fingerprint or decision["presenter_id"] != presenter_id:
+    # A receipt is inserted in the business transaction. It remains authoritative
+    # if the process dies after COMMIT and before its postcommit callback.
+    if not inserted and decision["final_outcome"] == "pending":
+        def recover(cr):
+            cr.execute("SELECT attempt_id FROM portauth_receipt WHERE decision_id = %s", [decision["id"]])
+            return cr.fetchone()
+        receipt = _own_cursor(env.registry, recover)
+        if receipt:
+            _finish(env.registry, decision["id"], receipt[0], "committed")
+            decision = _own_cursor(env.registry, lambda cr: _row(cr, decision_id=decision["id"]))
+        else:
+            # We own the transaction lock and no committed receipt exists: the
+            # previous worker's transaction ended without committing this action.
+            def abandon(cr):
+                cr.execute("UPDATE portauth_attempt SET outcome = 'rolled_back', finished_at = NOW(), "
+                           "detail = 'transaction_owner_lost' WHERE decision_id = %s AND outcome = 'pending'",
+                           [decision["id"]])
+                cr.execute("UPDATE portauth_decision SET final_outcome = 'rolled_back' WHERE id = %s",
+                           [decision["id"]])
+                return _row(cr, decision_id=decision["id"])
+            decision = _own_cursor(env.registry, abandon)
+    if decision["request_fingerprint"] != fingerprint:
         attempt_id = _new_attempt(env.registry, decision["id"], "error", "idempotency_key_reused")
-        return _guard_result(
-            decision, allowed=False, error="idempotency_key_reused",
-            message="Idempotency key was already used for a different action", attempt_id=attempt_id,
-        )
-
+        return _guard_result(decision, allowed=False, error="idempotency_key_reused",
+                             message="Idempotency key was already used for a different action", attempt_id=attempt_id), False
     if not inserted:
         if decision["verdict"] == "permit" and decision["final_outcome"] == "committed":
             attempt_id = _new_attempt(env.registry, decision["id"], "replayed")
-            return _guard_result(decision, allowed=True, replayed=True, attempt_id=attempt_id)
+            return _guard_result(decision, allowed=True, replayed=True, attempt_id=attempt_id), False
         if decision["verdict"] == "deny":
             attempt_id = _new_attempt(env.registry, decision["id"], "denied")
             response = json.loads(decision["engine_response_json"] or "{}")
-            return _guard_result(
-                decision, allowed=False, error=response.get("error") or "denied",
-                message="PortAuth reused the original denial", replayed=True, attempt_id=attempt_id,
-            )
-        if decision["verdict"] in {"pending", "permit"} and decision["final_outcome"] == "pending":
+            return _guard_result(decision, allowed=False, error=response.get("error") or "denied",
+                                 message="PortAuth reused the original denial", replayed=True, attempt_id=attempt_id), False
+        if decision["final_outcome"] == "pending":
             attempt_id = _new_attempt(env.registry, decision["id"], "error", "idempotency_in_progress")
-            return _guard_result(
-                decision, allowed=False, error="idempotency_in_progress",
-                message="The original request is still in progress", attempt_id=attempt_id,
-            )
-
-    retrying = not inserted and decision["final_outcome"] in {"rolled_back", "error"}
-    attempt_id = _new_attempt(env.registry, decision["id"], claim_retry=retrying)
+            return _guard_result(decision, allowed=False, error="idempotency_in_progress",
+                                 message="The original request is still in progress", attempt_id=attempt_id), False
+    attempt_id = _new_attempt(env.registry, decision["id"], claim_retry=not inserted)
     if attempt_id is None:
-        attempt_id = _new_attempt(env.registry, decision["id"], "error", "idempotency_in_progress")
-        current = _own_cursor(env.registry, lambda cr: _row(cr, decision_id=decision["id"]))
-        return _guard_result(
-            current, allowed=False, error="idempotency_in_progress",
-            message="The original request is still in progress", attempt_id=attempt_id,
-        )
-    if not inserted and decision["verdict"] == "permit" and decision["final_outcome"] == "rolled_back":
-        result = _guard_result(decision, allowed=True, attempt_id=attempt_id)
-    else:
-        engine_result = authorize_call()
-        verdict, outcome, _ = _record_engine_result(env.registry, decision["id"], engine_result)
-        decision = _own_cursor(env.registry, lambda cr: _row(cr, decision_id=decision["id"]))
-        if verdict != "permit":
-            _finish(env.registry, decision["id"], attempt_id, outcome)
-            return _guard_result(
-                decision,
-                allowed=False,
-                error=engine_result.error,
-                message=engine_result.message,
-                attempt_id=attempt_id,
-            )
-        result = _guard_result(decision, allowed=True, attempt_id=attempt_id)
-
-    env.cr.postcommit.add(lambda: _finish(env.registry, result._record_id, result._attempt_id, "committed"))
+        return _guard_result(decision, allowed=False, error="idempotency_in_progress"), False
+    result = _guard_result(decision, allowed=False, attempt_id=attempt_id)
     env.cr.postrollback.add(lambda: _finish(env.registry, result._record_id, result._attempt_id, "rolled_back"))
+    return result, True
+
+
+def authorize_claim(env, claim, *, context, authorize_call):
+    # A rolled-back business attempt must recheck expiry and revocation. Its
+    # previous permit never authorizes a new mutation.
+    engine_result = authorize_call()
+    verdict, outcome, _ = _record_engine_result(env.registry, claim._record_id, engine_result)
+    def record_context(cr):
+        cr.execute("UPDATE portauth_decision SET context_json = %s WHERE id = %s", [_json(context), claim._record_id])
+        cr.execute("UPDATE portauth_attempt SET engine_audit_id = %s, engine_response_json = %s WHERE id = %s",
+                   [engine_result.decision_id, _json(engine_result.response or {}), claim._attempt_id])
+    _own_cursor(env.registry, record_context)
+    decision = _own_cursor(env.registry, lambda cr: _row(cr, decision_id=claim._record_id))
+    if verdict != "permit":
+        _finish(env.registry, claim._record_id, claim._attempt_id, outcome)
+        return _guard_result(decision, allowed=False, error=engine_result.error,
+                             message=engine_result.message, attempt_id=claim._attempt_id)
+    result = _guard_result(decision, allowed=True, attempt_id=claim._attempt_id)
+    env.cr.postcommit.add(lambda: _finish(env.registry, result._record_id, result._attempt_id, "committed"))
     return result
 
 
-def remember_business_result(registry, result: GuardResult, value: Any) -> None:
-    """Attach the adapter result used by a later committed replay."""
+def authorize_once(env, *, headers, presenter_id, operation, resource, context, authorize_call):
+    result, needs_authorization = claim_action(
+        env, headers=headers, presenter_id=presenter_id, operation=operation, resource=resource, context=context)
+    return authorize_claim(env, result, context=context, authorize_call=authorize_call) if needs_authorization else result
+
+
+def remember_business_result(env, result: GuardResult, value: Any) -> None:
+    """Write the receipt on the SAME cursor as the business mutation, never commit."""
     if result.replayed:
         return
-    try:
-        encoded = _json(value)
-    except (ValueError, TypeError, RecursionError, UnicodeError):
-        encoded = "null"
-
-    def transaction(cr):
-        cr.execute(
-            """UPDATE portauth_decision
-                  SET business_result_json = %s, write_uid = %s, write_date = NOW()
-                WHERE id = %s AND verdict = 'permit'""",
-            [encoded, SUPERUSER_ID, result._record_id],
-        )
-
-    _own_cursor(registry, transaction)
+    encoded = _json(value)
+    env.cr.execute(
+        """INSERT INTO portauth_receipt (decision_id, attempt_id, business_result_json,
+                   create_uid, create_date, write_uid, write_date)
+             VALUES (%s, %s, %s, %s, NOW(), %s, NOW())
+             ON CONFLICT (decision_id) DO NOTHING""",
+        [result._record_id, result._attempt_id, encoded, SUPERUSER_ID, SUPERUSER_ID])

@@ -23,25 +23,30 @@ class TestEvidenceLifecycle(TransactionCase):
 
     def tearDown(self):
         def cleanup(cr):
+            cr.execute("DELETE FROM portauth_receipt WHERE decision_id IN "
+                       "(SELECT id FROM portauth_decision WHERE idempotency_key LIKE %s)", [self.prefix + "%"])
             cr.execute("DELETE FROM portauth_decision WHERE idempotency_key LIKE %s", [self.prefix + "%"])
 
         evidence._own_cursor(self.env.registry, cleanup)
         super().tearDown()
 
-    def run_action(self, key, *, result=None, finish="commit", context=None, verifier=None):
+    def run_action(self, key, *, result=None, finish="commit", context=None, verifier=None,
+                   presenter="agent:buyer-procurement"):
         cr = self.env.registry.cursor()
         env = api.Environment(cr, SUPERUSER_ID, {})
         try:
             authorization = evidence.authorize_once(
                 env,
                 headers=self.headers(key),
-                presenter_id="agent:buyer-procurement",
+                presenter_id=presenter,
                 operation="purchase_order:write_line",
                 resource="/purchase-orders/PO-1/lines/1",
                 context=context or {"amount": 52.45},
                 authorize_call=verifier or (lambda: result or AuthorizationResult(True, "audit-1")),
             )
             if finish == "commit":
+                if authorization.allowed and not authorization.replayed:
+                    evidence.remember_business_result(env, authorization, {"payment_id": 42})
                 cr.commit()
             elif finish == "rollback":
                 cr.rollback()
@@ -124,6 +129,7 @@ class TestEvidenceLifecycle(TransactionCase):
             )
             if calls == 1:
                 env.cr.execute("DO $$ BEGIN RAISE EXCEPTION 'forced retry' USING ERRCODE = '40001'; END $$")
+            evidence.remember_business_result(env, result, True)
             return result
 
         try:
@@ -134,14 +140,13 @@ class TestEvidenceLifecycle(TransactionCase):
 
         decision = self.decision("retry")
         self.assertEqual(calls, 2)
-        self.assertEqual(verifier.call_count, 1)
+        self.assertEqual(verifier.call_count, 2)
         self.assertEqual(decision["final_outcome"], "committed")
         self.assertEqual(decision["attempts"], ["rolled_back", "committed"])
 
     def test_committed_repeat_replays_without_second_authorization(self):
         verifier = Mock(return_value=AuthorizationResult(True, "audit-repeat"))
         first = self.run_action("repeat", verifier=verifier)
-        evidence.remember_business_result(self.env.registry, first, {"payment_id": 42})
         repeated = self.run_action("repeat", verifier=verifier)
         self.assertTrue(repeated.replayed)
         self.assertEqual(repeated.business_result, {"payment_id": 42})
@@ -215,3 +220,76 @@ class TestEvidenceLifecycle(TransactionCase):
 
         self.assertEqual(sum(inserted for _, inserted in results), 1)
         self.assertEqual(self.decision_count("concurrent"), 1)
+
+    def test_rolled_back_permit_cannot_bypass_new_expiry_or_revocation(self):
+        verifier = Mock(side_effect=[AuthorizationResult(True, "first-audit"),
+                                     AuthorizationResult(False, "expired-audit", error="credential_expired")])
+        self.run_action("recheck", verifier=verifier, finish="rollback")
+        denied = self.run_action("recheck", verifier=verifier)
+        self.assertFalse(denied.allowed)
+        self.assertEqual(denied.error, "credential_expired")
+        self.assertEqual(verifier.call_count, 2)
+        self.assertEqual(self.decision("recheck")["attempts"], ["rolled_back", "denied"])
+        with self.env.registry.cursor() as cr:
+            cr.execute("SELECT engine_audit_id FROM portauth_attempt WHERE decision_id = %s ORDER BY attempt_number",
+                       [denied._record_id])
+            self.assertEqual([row[0] for row in cr.fetchall()], ["first-audit", "expired-audit"])
+
+    def test_same_key_is_independent_for_two_authenticated_presenters(self):
+        first = self.run_action("scoped", presenter="agent:buyer-procurement")
+        second = self.run_action("scoped", presenter="agent:buyer-payments")
+        self.assertTrue(first.allowed and second.allowed)
+        self.assertNotEqual(first.local_decision_id, second.local_decision_id)
+        self.assertEqual(self.decision_count("scoped"), 2)
+
+    def test_receipt_recovers_commit_when_postcommit_callback_is_lost(self):
+        verifier = Mock(return_value=AuthorizationResult(True, "lost-callback-audit"))
+        with self.env.registry.cursor() as cr:
+            env = api.Environment(cr, SUPERUSER_ID, {})
+            first = evidence.authorize_once(
+                env, headers=self.headers("lost-callback"), presenter_id="agent:buyer-procurement",
+                operation="purchase_order:write_line", resource="/purchase-orders/PO-1/lines/1",
+                context={"amount": 52.45}, authorize_call=verifier)
+            evidence.remember_business_result(env, first, {"payment_id": 42})
+            cr.postcommit.clear()
+            cr.commit()
+        self.assertEqual(self.decision("lost-callback")["final_outcome"], "pending")
+        replay = self.run_action("lost-callback", verifier=verifier)
+        self.assertTrue(replay.replayed)
+        self.assertEqual(replay.business_result, {"payment_id": 42})
+        self.assertEqual(verifier.call_count, 1)
+        self.assertEqual(self.decision("lost-callback")["final_outcome"], "committed")
+
+    def test_business_rollback_removes_the_atomic_receipt(self):
+        with self.env.registry.cursor() as cr:
+            env = api.Environment(cr, SUPERUSER_ID, {})
+            result = evidence.authorize_once(
+                env, headers=self.headers("atomic-rollback"), presenter_id="agent:buyer-procurement",
+                operation="purchase_order:write_line", resource="/purchase-orders/PO-1/lines/1",
+                context={"amount": 52.45}, authorize_call=lambda: AuthorizationResult(True, "audit-rollback"))
+            evidence.remember_business_result(env, result, True)
+            cr.rollback()
+        with self.env.registry.cursor() as cr:
+            cr.execute("SELECT COUNT(*) FROM portauth_receipt WHERE decision_id = %s", [result._record_id])
+            self.assertEqual(cr.fetchone()[0], 0)
+        self.assertEqual(self.decision("atomic-rollback")["final_outcome"], "rolled_back")
+
+    def test_lost_rollback_callback_can_retry_only_after_transaction_lock_releases(self):
+        verifier = Mock(return_value=AuthorizationResult(True, "retry-after-crash"))
+        with self.env.registry.cursor() as cr:
+            env = api.Environment(cr, SUPERUSER_ID, {})
+            first = evidence.authorize_once(
+                env, headers=self.headers("lost-rollback"), presenter_id="agent:buyer-procurement",
+                operation="purchase_order:write_line", resource="/purchase-orders/PO-1/lines/1",
+                context={"amount": 52.45}, authorize_call=verifier)
+            # An overlapping independent business transaction cannot take over.
+            blocked = self.run_action("lost-rollback", verifier=verifier)
+            self.assertEqual(blocked.error, "idempotency_in_progress")
+            evidence.remember_business_result(env, first, True)
+            cr.postrollback.clear()
+            cr.rollback()
+        self.assertEqual(self.decision("lost-rollback")["final_outcome"], "pending")
+        retry = self.run_action("lost-rollback", verifier=verifier)
+        self.assertTrue(retry.allowed)
+        self.assertEqual(verifier.call_count, 2)
+        self.assertEqual(self.decision("lost-rollback")["attempts"], ["rolled_back", "committed"])

@@ -1,3 +1,8 @@
+import json
+import os
+
+import odoo
+
 from odoo import api, fields, models
 from odoo.exceptions import AccessError
 
@@ -35,7 +40,7 @@ class PortAuthDecision(models.Model):
     attempt_ids = fields.One2many("portauth.attempt", "decision_id", readonly=True)
 
     _idempotency_unique = models.Constraint(
-        "UNIQUE(idempotency_key)", "An idempotency key can identify only one PortAuth decision."
+        "UNIQUE(presenter_id, idempotency_key)", "An idempotency key can identify only one PortAuth decision."
     )
     _local_id_unique = models.Constraint(
         "UNIQUE(name)", "The local PortAuth decision ID must be unique."
@@ -51,15 +56,87 @@ class PortAuthDecision(models.Model):
         is_auditor = self.env.user.has_group("base.group_system")
         if not presenter and not is_auditor:
             raise AccessError("PortAuth evidence lookup requires an authenticated agent or auditor.")
-        decision = self.sudo().search([("idempotency_key", "=", idempotency_key)], limit=1)
+        domain = [("idempotency_key", "=", idempotency_key)]
+        if not is_auditor:
+            domain.append(("presenter_id", "=", presenter))
+        decisions = self.sudo().search(domain, limit=2)
+        if len(decisions) > 1:
+            raise AccessError("Ambiguous key: use the namespace-scoped auditor API.")
+        decision = decisions
         if not decision or (not is_auditor and decision.presenter_id != presenter):
             raise AccessError("No PortAuth evidence is available for this key and presenter.")
         return decision._native_result()
+
+    @api.model
+    @api.readonly
+    def evidence_preflight(self):
+        from .. import guard
+        from portauth_chain.profiles import BUYER_AUDIENCE
+        if not self.env.is_admin():
+            raise AccessError("Only administrators may inspect evidence capabilities.")
+        module = self.env["ir.module.module"].search([("name", "=", "portauth_odoo")], limit=1)
+        ready = callable(getattr(guard, "execute_authorized", None)) and "portauth.receipt" in self.env
+        return {"capabilities": ["native_evidence", "idempotent_payment"] if ready else [],
+                "audience": os.environ.get("PORTAUTH_EVALUATOR_ID", BUYER_AUDIENCE),
+                "versions": {"odoo": odoo.release.version, "portauth_odoo": module.latest_version or ""}}
+
+    @api.model
+    @api.readonly
+    def scenario_evidence(self, namespace, queries=None):
+        """Auditor-only reads bound to actual scenario resources and stage identities."""
+        from portauth_chain.profiles import AGENTS
+        if not self.env.is_admin():
+            raise AccessError("Only administrators may export scenario evidence.")
+        if not isinstance(namespace, str) or not namespace:
+            raise AccessError("A scenario namespace is required.")
+        scenario = self.env["portauth.finance.scenario"].search([("namespace", "=", namespace)], limit=1)
+        if not scenario or not scenario.po_id or not scenario.line_id or not scenario.bill_id:
+            raise AccessError("Unknown or incomplete scenario namespace.")
+        targets = {
+            "amend": ("purchase_order:write_line", f"/purchase-orders/{scenario.po_id.name}/lines/{scenario.line_id.id}", AGENTS["procurement"]),
+            "post": ("vendor_bill:post", f"/vendor-bills/{scenario.bill_id.id}", AGENTS["ap"]),
+            "pay": ("vendor_payment:register", f"/vendor-bills/{scenario.bill_id.id}/payments", AGENTS["payments"]),
+        }
+        if queries is None:
+            operation, resource, presenter = targets["pay"]
+            return {"payment_decision_count": self.search_count([
+                ("operation", "=", operation), ("resource", "=", resource), ("presenter_id", "=", presenter)])}
+        if not isinstance(queries, list) or len(queries) > 32:
+            raise AccessError("A bounded list of evidence queries is required.")
+        decisions, originals, seen = [], [], set()
+        for query in queries:
+            if (not isinstance(query, dict) or set(query) != {"receiver", "idempotency_key", "action"}
+                    or query["receiver"] != "Odoo" or query["action"] not in targets
+                    or not isinstance(query["idempotency_key"], str) or not query["idempotency_key"]
+                    or query["idempotency_key"] in seen):
+                raise AccessError("Invalid or duplicate scenario evidence query.")
+            seen.add(query["idempotency_key"])
+            operation, resource, presenter = targets[query["action"]]
+            decision = self.search([("idempotency_key", "=", query["idempotency_key"]),
+                                    ("presenter_id", "=", presenter), ("operation", "=", operation),
+                                    ("resource", "=", resource)], limit=1)
+            if not decision:
+                continue
+            decisions.append(decision._native_result())
+            originals.append({
+                "decision_id": decision.name,
+                "presenter_id": decision.presenter_id, "operation": decision.operation, "resource": decision.resource,
+                "chain": json.loads(decision.chain_json), "issuers": json.loads(decision.issuers_json),
+                "permissions": json.loads(decision.permissions_json), "context": json.loads(decision.context_json),
+                "engine_response": json.loads(decision.engine_response_json or "{}"),
+                "attempts": [{"request_id": a.request_id, "number": a.attempt_number, "outcome": a.outcome,
+                              "detail": a.detail or "", "audit_record_id": a.engine_audit_id or "",
+                              "engine_response": json.loads(a.engine_response_json or "{}")}
+                             for a in decision.attempt_ids.sorted("attempt_number")],
+                "outcome": decision.final_outcome,
+            })
+        return {"decisions": decisions, "originals": originals}
 
     def _native_result(self):
         self.ensure_one()
         status = {"permit": "PERMIT", "deny": "DENY", "error": "ERROR", "pending": "ERROR"}[self.verdict]
         return {
+            "receiver": "Odoo", "idempotency_key": self.idempotency_key,
             "status": status,
             "constraint": self.failing_constraint or "",
             "decision_id": self.name,
@@ -93,6 +170,8 @@ class PortAuthAttempt(models.Model):
     started_at = fields.Datetime(required=True, readonly=True, default=fields.Datetime.now)
     finished_at = fields.Datetime(readonly=True)
     detail = fields.Char(readonly=True)
+    engine_audit_id = fields.Char(readonly=True)
+    engine_response_json = fields.Text(readonly=True)
 
     _request_unique = models.Constraint(
         "UNIQUE(request_id)", "The PortAuth attempt request ID must be unique."
@@ -100,6 +179,18 @@ class PortAuthAttempt(models.Model):
     _decision_attempt_unique = models.Constraint(
         "UNIQUE(decision_id, attempt_number)", "Attempt numbers must be unique within a decision."
     )
+
+
+class PortAuthReceipt(models.Model):
+    _name = "portauth.receipt"
+    _description = "Atomic PortAuth business receipt"
+
+    # Plain IDs deliberately avoid cross-cursor foreign-key checks: Odoo's
+    # repeatable-read business snapshot predates independently committed evidence.
+    decision_id = fields.Integer(required=True, index=True)
+    attempt_id = fields.Integer(required=True)
+    business_result_json = fields.Text(required=True)
+    _decision_unique = models.Constraint("UNIQUE(decision_id)", "One committed receipt per logical action.")
 
 
 class PortAuthTrustedIssuer(models.Model):
