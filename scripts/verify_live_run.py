@@ -51,6 +51,14 @@ def _read_summary(directory: Path) -> dict:
     return summary
 
 
+def _summary_scenario_ids(summary: Mapping) -> list[str]:
+    scenarios = summary.get("scenarios")
+    if not isinstance(scenarios, list):
+        return []
+    return [item["scenario_id"] for item in scenarios
+            if isinstance(item, dict) and isinstance(item.get("scenario_id"), str) and item["scenario_id"]]
+
+
 def _json_files(directory: Path) -> list[Path]:
     return sorted(directory.glob("*.json")) if directory.is_dir() else []
 
@@ -157,11 +165,21 @@ def verify_run(directory: Path, *, environ: Mapping[str, str], opener=None, slee
     if type(total) is not int or total <= 0 or passed != total:
         failures.append("run: summary does not show every scenario passed")
 
+    expected_ids = _summary_scenario_ids(summary)
+    if not expected_ids:
+        failures.append("run: summary lists no scenarios")
+    evidence_files = _json_files(directory / "evidence")
+    binding_files = _json_files(directory / "private")
+    with_evidence = {path.stem for path in evidence_files}
+    with_binding = {path.stem for path in binding_files}
+    for scenario in sorted(set(expected_ids) | with_evidence | with_binding):
+        if scenario not in with_evidence:
+            failures.append(f"{scenario}: evidence missing")
+        if scenario not in with_binding:
+            failures.append(f"{scenario}: binding missing")
+
     checkpoints = _start_checkpoints(directory)
     committed: dict[str, set[str]] = {}
-    evidence_files = _json_files(directory / "evidence")
-    if not evidence_files:
-        failures.append("run: no evidence exports found")
     for path in evidence_files:
         scenario = path.stem
         try:
@@ -170,6 +188,9 @@ def verify_run(directory: Path, *, environ: Mapping[str, str], opener=None, slee
             decisions = None
         if not isinstance(decisions, list):
             failures.append(f"{scenario}: evidence unreadable")
+            continue
+        if not decisions:
+            failures.append(f"{scenario}: evidence has no decisions")
             continue
         for decision in decisions:
             if not isinstance(decision, dict):
@@ -180,6 +201,8 @@ def verify_run(directory: Path, *, environ: Mapping[str, str], opener=None, slee
             if variable is None:
                 failures.append(f"{scenario}: unknown receiver audit")
                 continue
+            if decision.get("status") == "DENY" and decision.get("outcome") == "committed":
+                failures.append(f"{scenario} {receiver}: decision: denied action was executed")
             engine = environ.get(variable[0], variable[1]).rstrip("/")
             reason = _check_audit(engine, decision, opener, sleeper)
             if reason:
@@ -188,9 +211,6 @@ def verify_run(directory: Path, *, environ: Mapping[str, str], opener=None, slee
             if checkpoint and receiver == "Odoo" and decision.get("outcome") == "committed":
                 committed.setdefault(scenario, set()).add(checkpoint)
 
-    binding_files = _json_files(directory / "private")
-    if not binding_files:
-        failures.append("run: no private bindings found")
     for path in binding_files:
         scenario = path.stem
         try:

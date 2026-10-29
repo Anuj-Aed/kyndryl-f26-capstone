@@ -81,12 +81,21 @@ class RunFixture:
             (self.directory / name).mkdir(parents=True)
         self.events = []
         self.services = FakeServices()
+        self.counts = (1, 1)
+        self.scenario_ids = []
 
     def summary(self, passed, total):
+        self.counts = (passed, total)
+        self.write_summary()
+
+    def write_summary(self):
+        passed, total = self.counts
         (self.directory / "summary.json").write_text(json.dumps(
-            {"passed": passed, "total": total, "scenarios": [{"scenario_id": "S1", "passed": passed == total}]}))
+            {"passed": passed, "total": total,
+             "scenarios": [{"scenario_id": name, "passed": passed == total, "detail": "d"} for name in self.scenario_ids]}))
 
     def scenario(self, scenario_id, decisions, checkpoints, bill, binding_extra=None):
+        self.scenario_ids.append(scenario_id)
         for item, (checkpoint, receiver) in zip(decisions, checkpoints):
             self.events.append(start(scenario_id, checkpoint, receiver, item["idempotency_key"]))
         (self.directory / "evidence" / f"{scenario_id}.json").write_text(
@@ -102,6 +111,7 @@ class RunFixture:
             self.services.audits[(engine, item["audit_record_id"])] = signed(expected)
 
     def finish(self):
+        self.write_summary()
         (self.directory / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in self.events))
         return self.directory
 
@@ -305,6 +315,64 @@ class VerifyLiveRunTests(unittest.TestCase):
         env = {k: v for k, v in ENV.items() if k != "PORTAUTH_FINANCE_ADMIN_KEY"}
         failures = verify_run(directory, environ=env, opener=run.services, sleeper=lambda s: None)
         self.assertTrue(any("state" in f for f in failures))
+
+    def test_denied_decision_that_was_executed_fails(self):
+        run = RunFixture(self.root)
+        run.summary(1, 1)
+        run.scenario("S1", [
+            decision("Odoo", "sim:post", "PERMIT", "committed", "a-post"),
+            decision("Odoo", "sim:pay", "DENY", "committed", "a-pay", "amount"),
+        ], [("post", "Odoo"), ("pay", "Odoo")], {"state": "posted", "amount_total": 5245.0, "amount_residual": 0.0})
+        failures = self.verify(run)
+        self.assertTrue(any("S1 Odoo" in f and "decision" in f for f in failures))
+
+    def test_denied_decision_that_was_not_executed_passes(self):
+        run = RunFixture(self.root)
+        run.summary(1, 1)
+        run.scenario("S1", [decision("Odoo", "sim:post", "DENY", "denied", "a-post", "x")], [("post", "Odoo")],
+                     {"state": "draft", "amount_total": 1.0, "amount_residual": 1.0})
+        self.assertEqual(self.verify(run), [])
+
+    def test_scenario_with_no_decisions_fails(self):
+        run = RunFixture(self.root)
+        run.summary(1, 1)
+        run.scenario("S1", [], [], {"state": "draft", "amount_total": 1.0, "amount_residual": 1.0})
+        self.assertTrue(any("S1" in f and "evidence" in f for f in self.verify(run)))
+
+    def test_summary_scenario_without_evidence_fails(self):
+        run = happy_run(self.root)
+        (run.directory / "evidence" / "S1.json").unlink()
+        failures = self.verify(run)
+        self.assertTrue(any("S1" in f and "evidence" in f for f in failures))
+
+    def test_summary_scenario_without_binding_fails(self):
+        run = happy_run(self.root)
+        (run.directory / "private" / "S1.json").unlink()
+        failures = self.verify(run)
+        self.assertTrue(any("S1" in f and "binding" in f for f in failures))
+
+    def test_summary_scenario_with_no_files_fails(self):
+        run = happy_run(self.root)
+        run.scenario_ids.append("S2")
+        run.counts = (2, 2)
+        failures = self.verify(run)
+        self.assertTrue(any("S2" in f and "evidence" in f for f in failures))
+        self.assertTrue(any("S2" in f and "binding" in f for f in failures))
+
+    def test_evidence_and_binding_scenarios_must_match(self):
+        run = happy_run(self.root)
+        (run.directory / "evidence" / "S9.json").write_text(json.dumps({"decisions": [
+            decision("Odoo", "sim:x", "DENY", "denied", "a-x", "c")]}))
+        run.services.audits[("engine.test:3200", "a-x")] = signed("deny")
+        failures = self.verify(run)
+        self.assertTrue(any("S9" in f and "binding" in f for f in failures))
+
+    def test_summary_without_scenario_list_fails(self):
+        run = happy_run(self.root)
+        directory = run.finish()
+        (directory / "summary.json").write_text(json.dumps({"passed": 1, "total": 1}))
+        failures = verify_run(directory, environ=ENV, opener=run.services, sleeper=lambda s: None)
+        self.assertTrue(any("summary" in f for f in failures))
 
     def test_failures_never_echo_secrets(self):
         run = happy_run(self.root, {"state": "draft", "amount_total": 5245.0, "amount_residual": 5245.0})
