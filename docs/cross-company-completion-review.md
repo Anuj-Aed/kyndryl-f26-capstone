@@ -111,3 +111,18 @@ including when selecting account `sowmithb`. This is not a passing or failing CI
 result. Obtain actual hosted check results on PR #14's final revision before
 merging; do not bypass required checks or reviews. This report does not claim a
 passing Windows/macOS Actions matrix or a production deployment.
+
+## Hosted CI follow-up
+
+The user reported six of eight checks passing: both Linux Docker jobs
+(`live-acceptance` and `guarded-write`) failed early. Hosted log retrieval still
+returns 404, so their exact failing commands have not yet been confirmed.
+
+Review found a reproducible clean-checkout setup defect: the new issuer bind mount
+can cause Docker to create `.portauth/jwks` and its parent as root before
+`setup_guard_demo.sh` writes its private scenario/key files. Setup now creates
+the directories as the invoking user before the first service start, with a
+private parent and a public-only JWKS directory. The clean-start regression
+fails against the old script and passes with the fix; all 273 host tests pass.
+This fixes a confirmed startup issue, but is not a claim that the two hosted
+failures have cleared. Inspect their logs or the new hosted run before merging.

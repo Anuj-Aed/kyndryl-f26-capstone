@@ -60,6 +60,12 @@ echo "Fetching and verifying the pinned PortAuth source..."
 echo "Building the pinned PortAuth services..."
 docker compose build portauth-issuer portauth-engine
 
+# Create bind sources as the invoking user before Docker can create them as
+# root on a clean Linux host. Private setup files remain under a 0700 parent;
+# only public JWKS are traversable by the issuer's unprivileged container UID.
+(umask 077; mkdir -p .portauth/jwks)
+chmod 755 .portauth/jwks
+
 echo "Starting databases, PortAuth, and OPA..."
 docker compose up -d odoo-db portauth-db portauth-issuer portauth-engine opa
 for service in odoo-db portauth-db portauth-issuer portauth-engine opa; do
