@@ -2,6 +2,8 @@ from odoo.addons.portauth_odoo.chain_header import encode_chain
 from odoo.tests import HttpCase, tagged
 import base64
 import json
+import hashlib
+import uuid
 from datetime import datetime, timezone
 
 from portauth_chain.profiles import AGENTS, AuthorizationContext, d1_claims, root_claims
@@ -20,6 +22,17 @@ class IngressCase(HttpCase):
         cls.human = cls._create_user("portauth-human", agent=False)
         cls.agent_key = cls._generate_api_key(cls.agent)
         cls.human_key = cls._generate_api_key(cls.human)
+
+    def setUp(self):
+        super().setUp()
+        self._evidence_namespace = uuid.uuid4().hex[:12]
+
+    def tearDown(self):
+        prefix = f"test:{self._evidence_namespace}:"
+        with self.env.registry.cursor() as cr:
+            cr.execute("DELETE FROM portauth_decision WHERE idempotency_key LIKE %s", [prefix + "%"])
+            cr.commit()
+        super().tearDown()
 
     @classmethod
     def _create_user(cls, login, agent):
@@ -46,8 +59,12 @@ class IngressCase(HttpCase):
         if chain is not None:
             headers["X-PortAuth-Chain"] = chain
         if key is not None:
-            headers["Idempotency-Key"] = key
+            headers["Idempotency-Key"] = self.idempotency_key(key)
         return self.url_open(f"/json/2/{model}/{method}", json=body, headers=headers)
+
+    def idempotency_key(self, key):
+        test_id = hashlib.sha256(self._testMethodName.encode()).hexdigest()[:8]
+        return f"test:{self._evidence_namespace}:{test_id}:{key}"
 
     def valid_chain(self):
         if hasattr(self, "_profile_chain"):

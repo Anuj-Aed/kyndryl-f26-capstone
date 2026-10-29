@@ -2,6 +2,7 @@ import io
 import json
 import os
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
 from unittest.mock import Mock, patch
@@ -27,6 +28,20 @@ class TestAuthorizationGuard(TransactionCase):
         })
         cls.headers = ingress.PortAuthHeaders(("root.jwt", "child.jwt"), "encoded-chain", "attempt-42")
 
+    def setUp(self):
+        super().setUp()
+        self.headers = ingress.PortAuthHeaders(
+            self.headers.chain, self.headers.raw_chain,
+            f"guard:{self._testMethodName}:{uuid.uuid4().hex}",
+        )
+
+    def tearDown(self):
+        prefix = f"guard:{self._testMethodName}:"
+        with self.env.registry.cursor() as cr:
+            cr.execute("DELETE FROM portauth_decision WHERE idempotency_key LIKE %s", [prefix + "%"])
+            cr.commit()
+        super().tearDown()
+
     def call_guard(self):
         with patch.object(ingress, "current", return_value=self.headers):
             return guard.require_authorized(self.env(user=self.actor.id), "purchase_order:write_line", "/po/1",
@@ -40,7 +55,7 @@ class TestAuthorizationGuard(TransactionCase):
         self.assertEqual(args["timeout"], 2.0)
         self.assertEqual(args["presenter_id"], "agent:buyer-procurement")
         self.assertEqual(args["credentials"], self.headers.chain)
-        self.assertEqual(args["idempotency_key"], "attempt-42")
+        self.assertEqual(args["idempotency_key"], self.headers.idempotency_key)
 
     def test_timeout_raises_access_error_without_retry(self):
         with patch("portauth_chain.authorization.request.urlopen", side_effect=TimeoutError()) as transport:

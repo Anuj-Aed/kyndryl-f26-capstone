@@ -7,7 +7,7 @@ import re
 
 from portauth_chain.authorization import AuthorizationResult
 
-_FIELDS = frozenset({"vendorRef", "amount", "priceIncreasePct", "journalCode", "timestamp",
+_FIELDS = frozenset({"vendorRef", "amount", "priceIncreasePct", "journalCode", "billId", "timestamp",
                      "authorizationContext.poId", "authorizationContext.lineId",
                      "authorizationContext.originalPrice", "authorizationContext.currency"})
 _TYPES = frozenset({"NumericLimitConstraint", "TemporalWindowConstraint", "EnumeratedListConstraint",
