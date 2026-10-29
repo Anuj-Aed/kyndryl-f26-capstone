@@ -352,6 +352,25 @@ class LiveDenySuiteTests(unittest.TestCase):
         self.assertEqual(summary["scenarios"][0]["scenario_id"], "DENY")
         self.assertFalse(summary["scenarios"][0]["passed"])
 
+    def test_main_returns_1_when_evidence_export_fails_after_green_fixtures(self):
+        def export_fails(binding, actions):
+            raise RuntimeError("Bearer pay-secret")
+
+        self.odoo.bridge.export_evidence = export_fails
+        with patch.object(suite, "open_context", return_value=self.context), \
+                patch.object(suite, "submit_fixture"), redirect_stderr(io.StringIO()) as stderr:
+            code = suite.main(["--output", str(self.directory), "--run-id", "deny-run"])
+
+        self.assertEqual(code, 1)
+        self.assertIsNone(suite.LiveDenyFixtureTests.context)
+        summary = json.loads((self.directory / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual([s["scenario_id"] for s in summary["scenarios"]], ["DENY"])
+        self.assertFalse(summary["scenarios"][0]["passed"])
+        self.assertIn("RuntimeError", summary["scenarios"][0]["detail"])
+        self.assertFalse((self.directory / "evidence" / "DENY.json").exists())
+        self.assertNotIn("pay-secret", stderr.getvalue())
+        self.assertNotIn("pay-secret", (self.directory / "summary.md").read_text(encoding="utf-8"))
+
     def test_teardown_writes_report_and_evidence_owner_only(self):
         self.submit(ENGINE)
         self.odoo.records_decision = False

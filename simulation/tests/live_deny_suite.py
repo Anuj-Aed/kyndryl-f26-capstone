@@ -228,20 +228,23 @@ class LiveDenyFixtureTests(unittest.TestCase):
         context = cls.context
         if context is None:
             return
-        detail = ""
+        detail, export_failed = "", False
         try:
             # Baseline amend/accept/post decisions back the verifier's bill-state check; ingress rows have no decision.
             engine_rows = [a for a in context.actions if a["fixture"] not in INGRESS_ENFORCED]
             evidence = context.backend.export_evidence(context.binding, context.task.actions + engine_rows)
             private_json(context.directory / "evidence" / f"{SCENARIO}.json", evidence)
         except Exception as exc:
-            detail = _safe(exc, "native evidence could not be exported")
+            detail, export_failed = _safe(exc, "native evidence could not be exported"), True
         denied = {row["checkpoint"] for row in context.rows if row["passed"]}
         passed = not detail and denied == set(FIXTURES) and all(row["passed"] for row in context.rows)
         detail = detail or (f"{len(denied)}/{len(FIXTURES)} deny fixtures refused for their stated reason "
                             "at the Odoo payment boundary; bill state unchanged")
         write_report(context.directory, context.rows, [{"scenario_id": SCENARIO, "passed": passed, "detail": detail}])
         context.events.emit(SCENARIO, "Scenario", "PASS" if passed else "FAIL", detail)
+        if export_failed:
+            # Fail the run after the report is written, so the exit code matches summary.json.
+            raise IntegrationError(detail)
 
     def assert_denied(self, name):
         submit_fixture(self.context, FIXTURES[name])
