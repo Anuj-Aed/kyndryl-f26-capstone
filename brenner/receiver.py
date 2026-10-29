@@ -12,7 +12,8 @@ from portauth_chain.profiles import AGENTS, BUYER_ISSUER_ID
 from portauth_chain.tokens import decode_unverified
 import jwt
 
-ROUTES = {"/order/accept": ("accept", "vendor_order:submit", AGENTS["procurement"]),
+ROUTES = {"/order/check": ("accept", "vendor_order:submit", AGENTS["procurement"]),
+          "/order/accept": ("accept", "vendor_order:submit", AGENTS["procurement"]),
           "/remittance": ("remit", "vendor_remittance:send", AGENTS["payments"])}
 
 
@@ -117,6 +118,10 @@ class Receiver:
                 return finish("PERMIT", "", receipt=json.loads(cached["response"]), http=200)
             if row["accepted" if action == "accept" else "remitted"]:
                 return finish("DENY", "already_recorded")
+            if route == "/order/check":
+                # Record the engine evaluation, but create no order/receipt.
+                # The eventual acceptance always performs a fresh verification.
+                return finish("PERMIT", "", outcome="checked", http=200)
             self.store.mutate(self.__capability, namespace, action, body, db=db)
             _, receipt = finish("PERMIT", "", outcome="committed", http=200)
             self.store.save_receipt(db, namespace, key, fingerprint, receipt)

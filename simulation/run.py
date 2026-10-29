@@ -157,6 +157,7 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--run-id", default=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:8])
     parser.add_argument("--watch", action="store_true", help="serve a live local timeline; keep it open after the run until Ctrl+C")
+    parser.add_argument("--offer-driven", action="store_true", help="launch an agent before the supplier offer; check both companies before saving orders (browser-controlled)")
     parser.add_argument("--step-by-step", action="store_true", help="wait for browser approval before each scenario, delegation, action and verification step")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--pace", type=float, default=0, help="presentation pause before each action (0–5 seconds)")
@@ -170,7 +171,13 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
         parser.error("run ID cannot be a reserved Windows device name")
     try:
         data = Dataset(args.data)
-        selected = [args.scenario] if args.scenario else (list(data.scenarios) if args.suite == "full" else ["S01", "S02", "S03", "S04"])
+        selected = [args.scenario or "S01"] if args.offer_driven else [args.scenario] if args.scenario else (list(data.scenarios) if args.suite == "full" else ["S01", "S02", "S03", "S04"])
+        if args.offer_driven:
+            if args.suite == "full":
+                raise FixtureError("offer-driven mode handles one offer; omit --suite full")
+            from simulation.offer_demo import SUPPORTED_SCENARIOS
+            if len(selected) != 1 or selected[0] not in SUPPORTED_SCENARIOS:
+                raise FixtureError("offer-driven mode supports S01, S02, S03 and S07; use the existing runner for billing/payment cases")
         if not set(selected) <= data.scenarios.keys():
             raise FixtureError("unknown scenario ID")
         args.output.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -182,16 +189,20 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
     events = Events(directory, stream)
     server = None
     step_control = None
-    if args.step_by_step:
+    if args.step_by_step or args.offer_driven:
         from simulation.step_control import StepControl
-        step_control = StepControl(events)
+        step_control = StepControl(events, workflow="offer_driven" if args.offer_driven else "purchase_and_payment")
     code = 2
     try:
-        if args.watch or args.step_by_step:
+        if args.watch or args.step_by_step or args.offer_driven:
             from simulation.watch import start, wait_for_interrupt
             server = start(directory, args.port, step_control=step_control)
             events.emit("", "Live timeline", "INFO", f"Open http://127.0.0.1:{server.server_port} in a browser")
-        code = run(data, selected, directory, backend or LiveBackend(environ=env), events, env, args.pace, step_control=step_control)
+        if args.offer_driven:
+            from simulation.offer_demo import run_offer_demo
+            code = run_offer_demo(data, selected[0], directory, backend or LiveBackend(environ=env), events, env, step_control)
+        else:
+            code = run(data, selected, directory, backend or LiveBackend(environ=env), events, env, args.pace, step_control=step_control)
     except KeyboardInterrupt:
         events.emit("", "Run interrupted", "ERROR", "The demo stopped. Earlier completed actions remain saved. Check the company records before retrying a payment whose result is uncertain.")
         code = 130

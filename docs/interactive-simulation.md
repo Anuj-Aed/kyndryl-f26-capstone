@@ -104,3 +104,10 @@ completed S01–S08 against actual Caldwell and Brenner Odoo services with disti
 PortAuth engines; signed audits and persisted financial state independently
 verified. The browser Next button was exercised and its running/finished states
 were checked.
+
+## Agent-first offer walkthrough
+
+For a human-started purchase agent that waits for Brenner's offer and checks both
+companies before either order update, use `--offer-driven --scenario S01 --port 0`.
+See [the offer-driven walkthrough](offer-driven-simulation.md) for its seven-stage
+flow, safety-test variants and separate-database failure behavior.

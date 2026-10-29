@@ -254,3 +254,10 @@ Compose stack, then checks a real PortAuth four-credential allow and the 12
 engine-enforced WBS deny fixtures before the Odoo guarded-write checks. Full Caldwell/Brenner
 simulation acceptance still requires the completed WBS bridge and native
 evidence/state providers described in [INTEGRATION.md](INTEGRATION.md).
+
+### Agent-first offer demo
+
+`python -m simulation.run --offer-driven --scenario S01 --port 0` starts a
+browser-controlled walkthrough with the agent running before Brenner's offer.
+Both applications check permission before the runner requests either order update.
+See [the flow and failure behavior](../docs/offer-driven-simulation.md).

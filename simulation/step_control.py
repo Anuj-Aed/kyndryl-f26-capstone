@@ -11,7 +11,8 @@ class DemoStopped(KeyboardInterrupt):
 
 
 class StepControl:
-    def __init__(self, events):
+    def __init__(self, events, *, workflow="purchase_and_payment"):
+        self.workflow = workflow
         self.events = events
         self.token = secrets.token_urlsafe(32)
         self._condition = threading.Condition()
@@ -23,7 +24,7 @@ class StepControl:
 
     def snapshot(self):
         with self._condition:
-            return {'mode': 'manual', 'phase': self._phase, 'token': self.token, 'revision': self._revision,
+            return {'mode': 'manual', 'workflow': self.workflow, 'phase': self._phase, 'token': self.token, 'revision': self._revision,
                     'step': dict(self._pending or self._last) if self._pending or self._last else None}
 
     def wait(self, *, scenario, role, label, message, kind, receiver=''):

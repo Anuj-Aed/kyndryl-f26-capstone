@@ -68,7 +68,7 @@ class BrennerController(http.Controller):
             _logger.exception('Brenner administrative operation failed')
             return reply(503, {'error': 'administrative_operation_failed'})
 
-    @http.route(['/order/accept', '/remittance'], type='http', auth='public', methods=['POST'], csrf=False, save_session=False)
+    @http.route(['/order/check', '/order/accept', '/remittance'], type='http', auth='public', methods=['POST'], csrf=False, save_session=False)
     def business(self):
         try:
             data = body(16384)

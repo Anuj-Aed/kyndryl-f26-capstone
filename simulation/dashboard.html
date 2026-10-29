@@ -8,8 +8,8 @@
 </style>
 <div class="eyebrow">PORTAUTH · SCRIPTED COMPANY SIMULATION</div>
 <h1>Caldwell × Brenner</h1>
-<p>Watch Caldwell buy replacement keyboards from Brenner. Follow each team’s work and see how both companies check permission before changing their records.</p>
-<div class="companies"><div class="company"><b>Caldwell Business Services</b><span>Buyer · Coordinator → Procurement → Accounts Payable → Payments</span></div><div class="company"><b>Brenner Office Supply</b><span>Supplier · Offers keyboards, accepts orders and receives payment notices</span></div></div>
+<p id="intro">Watch Caldwell buy replacement keyboards from Brenner. Follow each team’s work and see how both companies check permission before changing their records.</p>
+<div class="companies"><div class="company"><b>Caldwell Business Services</b><span id="buyer-flow">Buyer · Coordinator → Procurement → Accounts Payable → Payments</span></div><div class="company"><b>Brenner Office Supply</b><span id="supplier-flow">Supplier · Offers keyboards, accepts orders and receives payment notices</span></div></div>
 <section id="step-panel" class="step-panel" hidden aria-label="Step-by-step demo controls">
   <div class="step-heading"><div><div class="eyebrow">STEP-BY-STEP DEMO</div><h2 id="step-title">Preparing the first step…</h2></div><button id="step-next" disabled>Run next step</button></div>
   <p id="step-message" aria-live="polite"></p><div id="step-meta"></div>
@@ -31,6 +31,11 @@ let control=null,submitting=false;
 function showControl(state){
   if(control&&Number.isInteger(control.revision)&&Number.isInteger(state.revision)&&state.revision<control.revision)return;
   control=state;
+  if(state.workflow==='offer_driven'){
+    document.querySelector('#intro').textContent='Start a buyer agent with limited permission, let it wait for Brenner’s offer, then watch both companies check the request before saving the replacement order.';
+    document.querySelector('#buyer-flow').textContent='Human authorizes agent → Agent waits for offer → Agent checks its scope → Caldwell checks permission';
+    document.querySelector('#supplier-flow').textContent='Brenner offers replacement keyboards → Independently checks acceptance → Confirms matching order';
+  }
   const panel=document.querySelector('#step-panel');
   panel.hidden=state.mode!=='manual';
   if(panel.hidden)return;

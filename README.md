@@ -1,3 +1,9 @@
+# Simulation development handoff
+
+For the current interactive and agent-first offer simulation work on this branch,
+start with [README_HANDOFF.md](README_HANDOFF.md). It covers implementation status,
+setup, validation, known limitations and suggested next work.
+
 # SUBMISSIONS
 ## Progress Check (10/15)
 Done:

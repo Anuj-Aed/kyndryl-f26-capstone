@@ -43,7 +43,7 @@ def make_server(receiver, host="127.0.0.1", port=3300):
                     return
                 self.send_json(*admin_api.handle(receiver, self.path, body, self.headers.get("Authorization")))
                 return
-            if self.path not in {"/order/accept", "/remittance"}:
+            if self.path not in {"/order/check", "/order/accept", "/remittance"}:
                 self.send_json(404, {"error": "not_found"})
                 return
             try:

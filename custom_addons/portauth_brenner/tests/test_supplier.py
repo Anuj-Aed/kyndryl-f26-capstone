@@ -155,3 +155,19 @@ class TestSupplierOdoo(TransactionCase):
         self.assertEqual(self.scenario.remittance_ids.order_id, self.order)
         self.assertEqual(self.scenario.remittance_ids.amount, 5245)
         self.assertEqual(self.scenario._snapshot()['remittance_total'], '5245.00')
+
+    def test_offer_preview_does_not_confirm_or_create_replay_receipt(self):
+        status, result = self.receiver.handle('/order/check', self.body, self.chain, 'preview-key')
+        self.assertEqual((status, result['outcome']), (200, 'checked'))
+        self.assertEqual(self.order.state, 'draft')
+        self.assertFalse(self.env['brenner.receipt'].search([('scenario_id', '=', self.scenario.id)]))
+        self.verifier.return_value = AuthorizationResult(False, 'revoked-audit', error='credential_revoked')
+        self.assertEqual(self.accept()[0], 403)
+        self.assertEqual(self.order.state, 'draft')
+
+    def test_denied_preview_leaves_supplier_order_unchanged(self):
+        self.verifier.return_value = AuthorizationResult(False, 'preview-denied', error='signature_invalid')
+        status, result = self.receiver.handle('/order/check', self.body, self.chain, 'preview-key')
+        self.assertEqual((status, result['status']), (403, 'DENY'))
+        self.assertEqual(self.order.state, 'draft')
+        self.assertFalse(self.scenario.remittance_ids)
