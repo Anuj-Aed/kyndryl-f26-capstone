@@ -3,17 +3,20 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import ANY, patch
 
+from portauth_chain import fixtures
 from portauth_chain.fixtures import (
     CONTEXT_FIELDS,
     DENY_FIXTURES,
     ROOT_MUTATING,
     build_valid_chain,
+    chain_claims,
     write_fixtures,
 )
 from portauth_chain.header import MAX_CHAIN_HEADER_BYTES, decode_chain, encode_chain
 from portauth_chain.keys import KEY_NAMES, generate_private_jwk, kid_for, public_jwk
-from portauth_chain.profiles import AGENTS, BUYER_AUDIENCE, BUYER_ISSUER_ID, DEMO_CONTEXT
+from portauth_chain.profiles import AGENTS, BUYER_AUDIENCE, BUYER_ISSUER_ID, DEMO_CONTEXT, d2_claims
 from portauth_chain.tokens import decode_unverified, sign
 from tests.chain_oracle import diagnose
 
@@ -68,6 +71,50 @@ class ValidChainTests(unittest.TestCase):
         for value in ("not base64!", encode_chain([]) + "$", "eyJhIjoxfQ"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 decode_chain(value)
+
+
+def bill_bound_d2(d1, now, *, bill_id=None):
+    """Contract double for Person 2's `d2_claims(d1, now, *, bill_id=None)` (contract section 6)."""
+    claims = d2_claims(d1, now)
+    if bill_id is not None:
+        claims["constraints"].append(
+            {"type": "StringPatternConstraint", "field": "billId", "matchType": "exact", "pattern": bill_id})
+    return claims
+
+
+BILL_CONSTRAINT = {"type": "StringPatternConstraint", "field": "billId", "matchType": "exact", "pattern": "103"}
+
+
+class BillIdThreadingTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(fixtures, "d2_claims", side_effect=bill_bound_d2)
+        self.d2_mock = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_bill_id_is_passed_to_d2_and_kept_by_d3(self):
+        claims = chain_claims(DEMO_CONTEXT, NOW, bill_id="103")
+
+        self.d2_mock.assert_called_once_with(ANY, NOW, bill_id="103")
+        self.assertIn(BILL_CONSTRAINT, claims[2]["constraints"])
+        self.assertIn(BILL_CONSTRAINT, claims[3]["constraints"])
+
+    def test_without_bill_id_d2_is_called_as_before(self):
+        claims = chain_claims(DEMO_CONTEXT, NOW)
+
+        self.d2_mock.assert_called_once_with(ANY, NOW)
+        self.assertNotIn("billId", [c["field"] for c in claims[3]["constraints"]])
+
+    def test_valid_chain_and_deny_fixtures_thread_bill_id(self):
+        signers = make_signers()
+        chains = [build_valid_chain(signers, DEMO_CONTEXT, NOW, bill_id="103")]
+        chains += [fixture.build(signers, DEMO_CONTEXT, NOW, bill_id="103")
+                   for fixture in DENY_FIXTURES if fixture.name != "malformed"]
+        for chain in chains:
+            self.assertIn(BILL_CONSTRAINT, decode_unverified(chain[3])["constraints"])
+        malformed = next(f for f in DENY_FIXTURES if f.name == "malformed")
+        self.d2_mock.reset_mock()
+        malformed.build(signers, DEMO_CONTEXT, NOW, bill_id="103")
+        self.d2_mock.assert_called_once_with(ANY, NOW, bill_id="103")
 
 
 class DenyFixtureTests(unittest.TestCase):
