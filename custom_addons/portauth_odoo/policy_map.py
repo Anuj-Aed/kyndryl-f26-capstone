@@ -71,7 +71,7 @@ POLICY_MAP = (
             "journal code, bill and PO bindings, and the engine applies the limits the presented chain carries. Today's "
             "d3 profile mints a payment credential with an amount cap of 8000, a journalCode list of BNK1 and an expiry "
             "of at most 30 minutes. d2 also carries vendor_payment:register, bounded only by d2's own limits: the root's "
-            "12000 cap and no journal list."
+            "12000 cap and no journal list. The shared gate requires the Payments principal to execute payment, so AP cannot pay directly with d2."
         ),
         "downstream_records": (
             "The account.payment, its journal entry, the partial reconcile, "

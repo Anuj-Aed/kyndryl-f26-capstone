@@ -65,7 +65,7 @@ def execute(env, *, operation: str, resource: str, fingerprint_data: dict, actio
     helper = getattr(guard, "execute_authorized", None)
     if callable(helper):
         return helper(env, operation=operation, resource=resource, fingerprint_data=fingerprint_data, action=action)
-    return action()
+    guard.reject(operation, "idempotency_dependency_missing", headers=ingress.current())
 
 
 def refuse_unguarded(records, operation: str) -> None:

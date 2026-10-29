@@ -26,8 +26,7 @@ class TestFinancePreflight(TransactionCase):
     def test_seeded_installation_reports_verified_capabilities(self):
         result = self.Scenario.finance_preflight()
         self.assertEqual(set(result), {"capabilities", "audience", "versions"})
-        # The idempotent payment evidence models are not merged yet.
-        self.assertEqual(set(result["capabilities"]), VERIFIED)
+        self.assertEqual(set(result["capabilities"]), VERIFIED | {"idempotent_payment"})
         self.assertEqual(result["capabilities"], sorted(result["capabilities"]))
         self.assertTrue(result["audience"])
         self.assertTrue(result["versions"]["odoo"])
@@ -38,7 +37,9 @@ class TestFinancePreflight(TransactionCase):
             self.assertEqual(self.Scenario.finance_preflight()["audience"], "http://evaluator.test")
 
     def test_idempotent_payment_requires_evidence_models(self):
-        with patch.object(guard, "execute_authorized", lambda *args, **kwargs: None, create=True):
+        registry = type(self.env)
+        original = registry.__contains__
+        with patch.object(registry, "__contains__", lambda env, name: False if name == "portauth.receipt" else original(env, name)):
             self.assertNotIn("idempotent_payment", self.capabilities())
             self.assertEqual(self.capabilities(), VERIFIED)
 
@@ -49,7 +50,7 @@ class TestFinancePreflight(TransactionCase):
                 patch.object(registry, "__contains__", lambda env, name: name in parts or name in env.registry):
             self.assertIn("idempotent_payment", self.capabilities())
         # Without the guard helper the models alone are not enough.
-        with patch.object(registry, "__contains__", lambda env, name: name in parts or name in env.registry):
+        with patch.object(guard, "execute_authorized", None):
             self.assertNotIn("idempotent_payment", self.capabilities())
 
     def test_broken_seed_withholds_isolated_seed(self):

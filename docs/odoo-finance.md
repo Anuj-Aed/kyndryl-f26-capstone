@@ -29,7 +29,7 @@ The seed creates:
 - bank journals `BNK1` and `BNK2`;
 - four agent users (`portauth-coordinator`, `-procurement`, `-ap`, `-payments`).
 
-The addon needs version 19.0.1.3.0 or later. After pulling this branch, upgrade
+The addon needs version 19.0.1.4.0 or later. After pulling this branch, upgrade
 an existing database with `-u portauth_odoo` (see `scripts/setup_environment.sh`)
 and restart Odoo, or the new model and columns are missing.
 
@@ -122,10 +122,10 @@ Odoo hardcodes no limit or window. It sends the actual amount, journal code,
 bill and PO bindings, and the engine applies the limits carried by the presented
 chain. Today's d3 profile (`portauth_chain/profiles.py` `d3_claims`) mints a
 payment credential with an $8,000 amount cap, a `BNK1` journal list and an
-expiry of at most 30 minutes. d2 (AP) also carries `vendor_payment:register`,
-bounded only by d2's own limits: the root's $12,000 cap and no journal list. So
-AP presenting d2 can pay its bound bill within those limits (see Remaining
-integration dependencies).
+expiry of at most 30 minutes. d2 (AP) retains the payment permission so it can delegate d3, but the shared
+execution gate only accepts the trusted AP principal for posting and Payments
+principal for paying. AP cannot execute its broader parent grant directly;
+PortAuth still verifies the presented chain and subject at each stage.
 
 Refusals raise `AccessError` (HTTP 403) with a bounded message. Every reason
 below is raised before the engine is called, except `authorized_state_changed`,
@@ -150,8 +150,7 @@ also come after the call (see below the table).
 | `unsupported_financial_path` | Any other financial method in the next section. |
 
 An engine denial uses the shared denial message (it names the failed constraint,
-never a token or response body). The engine's denial text for a failed `billId`
-constraint stays generic until C adds `billId` to its safe-diagnostic fields.
+never a token or response body). The exact `billId` field is included in safe engine-denial diagnostics.
 
 ### Alternate paths
 
@@ -177,7 +176,7 @@ All four agent users get `base.group_user` and `portauth_odoo.group_portauth_age
 |---|---|---|
 | coordinator | none (internal user only) | Nothing in purchasing or accounting. |
 | procurement | `purchase.group_purchase_user` | Amend PO lines (guarded by the PO adapter). |
-| ap | `account.group_account_invoice` | Post the draft bill (guarded). Its d2 leaf also carries `vendor_payment:register` (see Remaining integration dependencies). |
+| ap | `account.group_account_invoice` | Post the draft bill (guarded). Delegate a payment grant; executing payment directly is refused. |
 | payments | `account.group_account_invoice` | Register the payment (guarded). |
 
 `group_account_invoice` can write many accounting models, and the refusals above
@@ -189,19 +188,19 @@ owner); it is a recommended follow-up, not part of this work.
 
 ## `execute_authorized` and `idempotent_payment`
 
-`finance_guard.execute` runs every guarded mutation. If `guard.execute_authorized`
-exists, it is called with the operation, resource, a fingerprint and the action,
-and owns the gate and replay. If it does not exist, the action runs directly,
-which is the case today. The payment fingerprint is `billId`, `journalId`,
-`journalCode`, `amount`, `currency`, `partnerId`, `paymentDate`, `partnerBankId`
-(the wizard's partner bank id, or `false`) and `paymentMethodLineId`; it leaves
-out the wizard id, the residual and the payment state, so a replay on an
-already-paid bill produces the same identity.
+`finance_guard.execute` requires the shared `guard.execute_authorized` gate.
+Missing support fails closed. The gate claims/replays stable requested inputs
+before mutable state checks, and requires one real verifier decision inside the
+server-created callback. Its receipt commits with the business mutation; see
+[evidence lifecycle](evidence-log.md).
 
-`finance_preflight` advertises `idempotent_payment` only when
-`guard.execute_authorized` is callable and the `portauth.decision` and
-`portauth.attempt` models both exist. Until C's evidence work lands, preflight
-reports four capabilities and S08 replay and decision counts cannot be verified.
+The payment fingerprint includes `billId`, `journalId`, `journalCode`, `amount`,
+`currency`, `partnerId`, `paymentDate`, `partnerBankId`, and `paymentMethodLineId`.
+It excludes wizard ID, observed residual and payment state. An identical
+completed request replays; changed semantic inputs conflict.
+
+`finance_preflight` advertises `idempotent_payment` only with the shared gate
+and installed decision, attempt and atomic receipt models.
 
 ## Provider configuration
 
@@ -223,19 +222,16 @@ and `snapshot()` implement the contract in `simulation/PROVIDERS.md`.
 ## Mocked dependencies
 
 - **PortAuth engine** in Odoo tests: `guard.authorize` is patched with `finance_common.engine_double`, following the PO adapter tests. The double decodes the (fake-signed) chain and enforces the amount cap, `priceIncreasePct <= 5`, `journalCode`, exact `billId` and `authorizationContext`, and leaf expiry. The real engine runs only in Person 5's live integration.
-- **Person 3 `guard.execute_authorized` and `portauth.decision`/`portauth.attempt`**: not merged. The adapters call the helper if it exists; tests inject a recording/replaying double with `patch.object(guard, "execute_authorized", ..., create=True)`. Preflight withholds `idempotent_payment` until both exist.
+- **Shared gate and evidence**: real code from PR #11. The integration regression pays twice through the actual gate and verifies one payment/decision with committed and replayed attempts. A separate fingerprint-focused test retains its recording/replaying double.
 - **Evidence and Vendor providers**: `simulation/tests/provider_support.Providers` doubles, used only in the provider composition test.
 - **Person 1 bridge**: real code from the stacked base, but unmerged.
 
 ## Remaining integration dependencies
 
-- C's `execute_authorized` and evidence models are needed for `idempotent_payment`, S08 replay and decision counts. The payment fingerprint's nine-key set (including `partnerBankId` and `paymentMethodLineId`) should be agreed with C.
-- C owns adding `billId` to `portauth_chain/denials._FIELDS`; until then a real-engine `billId` denial shows a generic constraint label.
-- Credential profile and contract item for Person 4 (B and D jointly review `profiles.py`), not an Odoo gap: d2 (AP) also carries `vendor_payment:register`, bounded only by d2's own limits (the root's $12,000 cap, no journal list), so AP presenting d2 can pay its bound bill within those limits. Narrowing this is a shared profile or chain-shape change. PortAuth constraints apply to the whole credential, so d2 cannot carry d3's payment limits without breaking bill posting (S05 posts an $8,392 bill, and bill posting has no `journalCode` field).
 - D's vendor provider and two-audience root.
 - A's bridge merge.
 - E's live S01-S08 run.
-- The `payment` dependency in `__manifest__.py` and the rows in `security/ir.model.access.csv` overlap with C's W7 branch.
+- Merge the shared evidence dependency before finance; preserve both finance and evidence ACL/test-import rows.
 - The remaining agent rights are a per-model denylist, not an ingress allowlist. A default-deny allowlist in `ingress.py` is the recommended follow-up (W4 owner).
 
 ## Tests
@@ -247,6 +243,4 @@ python -m unittest discover -s tests -v
 bash scripts/test_odoo_module.sh          # Odoo module tests, in a throwaway database copy
 ```
 
-Status: not verified live end-to-end. Offline and Odoo-module tests pass, and
-the provider's `preflight`, `prepare` and `snapshot` were run against a live
-local Odoo; no role action (post, pay) ran against the real engine.
+The integration review report records the actual local checks and remaining two-company acceptance blockers; component checks do not establish full S01–S08 acceptance.

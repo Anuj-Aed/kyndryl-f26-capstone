@@ -371,5 +371,5 @@ def preflight_checks(env):
         "state_snapshot": bool(callable(scenario_state) and getattr(scenario_state, "_readonly", False)),
         "idempotent_payment": bool(
             callable(getattr(guard, "execute_authorized", None))
-            and "portauth.decision" in env and "portauth.attempt" in env),
+            and all(name in env for name in ("portauth.decision", "portauth.attempt", "portauth.receipt"))),
     }

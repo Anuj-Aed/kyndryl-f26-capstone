@@ -1,2 +1,6 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_portauth_decision_system,portauth.decision system,model_portauth_decision,base.group_system,1,1,1,1
+access_portauth_attempt_system,portauth.attempt system,model_portauth_attempt,base.group_system,1,1,1,1
+access_portauth_trusted_issuer_system,portauth.trusted_issuer system,model_portauth_trusted_issuer,base.group_system,1,1,1,1
 access_portauth_finance_scenario_system,portauth.finance.scenario system,model_portauth_finance_scenario,base.group_system,1,1,1,1
+access_portauth_receipt_system,PortAuth receipt auditor,model_portauth_receipt,base.group_system,1,0,0,0

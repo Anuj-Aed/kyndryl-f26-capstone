@@ -272,3 +272,47 @@ class TestPaymentRegister(FinanceCase):
         self.assertEqual(state["bill_residual"], "0.00")
         self.assertEqual(state["payment_count"], 1)
         self.assertEqual(self.verifier_calls, [])
+
+    def test_real_gate_replays_payment_and_native_evidence_without_another_payment(self):
+        self.post_bill(self.scenario)
+        bill = self.scenario.bill
+        wizard = self.create_wizard([bill.id], amount=5245.0)
+        chain = self.chain(self.scenario)
+        first = self.pay(wizard, [bill.id], key="native-repeat", chain=chain)
+        self.assertEqual(first.status_code, 200, first.text)
+        native = self.env["portauth.decision"].lookup_native("native-repeat")
+        repeated = self.pay(wizard, [bill.id], key="native-repeat", chain=chain)
+        self.assertEqual(repeated.status_code, 200, repeated.text)
+        self.assertEqual(first.json(), repeated.json())
+        self.assertEqual(self.state()["payment_count"], 1)
+        self.assertEqual(len(self.verifier_calls), 1)
+        self.env.invalidate_all()
+        again = self.env["portauth.decision"].lookup_native("native-repeat")
+        self.assertEqual(again["decision_id"], native["decision_id"])
+        self.assertEqual(again["audit_record_id"], native["audit_record_id"])
+        self.assertEqual(again["outcome"], "committed")
+        self.assertEqual([a["outcome"] for a in again["attempts"]], ["committed", "replayed"])
+        exported = self.env["portauth.decision"].scenario_evidence(
+            self.scenario.binding["namespace"], [{"receiver": "Odoo", "idempotency_key": "native-repeat", "action": "pay"}])
+        self.assertEqual(exported["decisions"], [again])
+        self.assertEqual(exported["originals"][0]["attempts"][0]["audit_record_id"], "audit-allow")
+        self.assertEqual(self.env["portauth.decision"].scenario_evidence(
+            self.scenario.binding["namespace"]), {"payment_decision_count": 1})
+        self.assertEqual(self.env["portauth.decision"].scenario_evidence(
+            self.other.binding["namespace"], [{"receiver": "Odoo", "idempotency_key": "native-repeat", "action": "pay"}])["decisions"], [])
+
+    def test_ap_parent_grant_cannot_execute_payments_directly(self):
+        self.post_bill(self.large)
+        bill = self.large.bill
+        chain = self.chain(self.large, leaf="d2")
+        wizard = self.create_wizard([bill.id], scenario=self.large, role="ap", chain=chain, amount=8392.0)
+        self.assert_denied(self.pay(wizard, [bill.id], scenario=self.large, role="ap", chain=chain),
+                           "stage_presenter_mismatch")
+        self.assert_unpaid(self.large, residual="8392.00")
+        self.assertEqual(self.verifier_calls, [])
+
+    def test_agent_cannot_export_auditor_evidence(self):
+        from odoo.exceptions import AccessError
+        actor = self.env["res.users"].search([("login", "=", finance_seed.AGENT_LOGINS["payments"])])
+        with self.assertRaises(AccessError):
+            self.env["portauth.decision"].with_user(actor).scenario_evidence(self.scenario.binding["namespace"])
