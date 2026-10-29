@@ -52,7 +52,7 @@ class StepControl:
             if self._phase != 'waiting' or not self._pending or self._pending['id'] != step_id:
                 return 409
             step = self._pending
-            self.events.emit(step['scenario'], 'Demo control', 'APPROVED', step['label'],
+            self.events.emit(step['scenario'], 'Demo control', 'APPROVED', 'You started this step: ' + step['label'] + '. Business requests still need their own permission checks.',
                              step_id=step['id'], step_number=step['number'])
             self._pending = None
             self._phase = 'running'

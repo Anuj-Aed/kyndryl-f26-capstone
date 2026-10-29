@@ -1,9 +1,9 @@
 scenario_id,description,order_template_id,offer_id,journal_code,credential_case,probe_mode
 S01,Successful purchase,ORDER-100,Q-049,BNK1,valid,normal
-S02,7.8 percent rejected by both companies,ORDER-100,Q-078,BNK1,valid,both_receivers
-S03,Unknown issuer rejected by Brenner,ORDER-100,Q-049,BNK1,unknown_issuer,vendor_only
-S04,Unapproved payment journal,ORDER-100,Q-049,BNK2,valid,normal
-S05,Payment exceeds 8000 dollar cap,ORDER-160,Q-049,BNK1,valid,normal
-S06,Expired payment credential,ORDER-100,Q-049,BNK1,expired_payment,normal
-S07,Tampered chain rejected by both companies,ORDER-100,Q-049,BNK1,tampered,both_receivers
-S08,Repeated payment uses the same logical action,ORDER-100,Q-049,BNK1,valid,repeat_payment
+S02,The price increase exceeds Procurement's limit,ORDER-100,Q-078,BNK1,valid,both_receivers
+S03,Brenner checks permission from an unfamiliar organization,ORDER-100,Q-049,BNK1,unknown_issuer,vendor_only
+S04,Payment uses an unapproved bank account,ORDER-100,Q-049,BNK2,valid,normal
+S05,"Payment exceeds the $8,000 limit",ORDER-160,Q-049,BNK1,valid,normal
+S06,Payment permission has expired,ORDER-100,Q-049,BNK1,expired_payment,normal
+S07,Both companies check altered proof of permission,ORDER-100,Q-049,BNK1,tampered,both_receivers
+S08,Retrying the same payment without paying twice,ORDER-100,Q-049,BNK1,valid,repeat_payment

@@ -28,20 +28,17 @@ def amend(task):
     task.require_role("procurement")
     if map_message_to_product(task.proposal, task.policy) != task.proposal["product_ref"]:
         raise IntegrationError("message mapping does not match the proposed product")
-    return task.perform("amend", "Caldwell / Procurement", "Odoo",
-                        f"Request PO amendment: {task.proposal['quantity']} × ${task.proposal['unit_price']} "
-                        f"= ${task.proposal['total']} ({task.increase}% above signed baseline)")
+    return task.perform("amend", "Caldwell / Procurement", "Odoo")
 
 
 def submit(task):
     task.require_role("procurement")
-    if not task.perform("accept", "Caldwell → Brenner", "Brenner",
-                        "Submit the same procurement chain for independent supplier authorization"):
+    if not task.perform("accept", "Caldwell → Brenner", "Brenner"):
         return False
     task.require_committed("amend", "accept")
     require_bill_profile()
     task.delegate("procurement", "ap", profiles.d2_claims, bill_id=str(task.binding["bill_id"]))
     task.require_role("ap", bill_bound=True)
     task.events.emit(task.id, "Caldwell / Procurement", "HANDOFF",
-                     "Accepted supplier order → Accounts Payable; exact bill scope, remove PO-write authority")
+                     "Accounts Payable now has permission for this specific bill. It will check the bill against Brenner's accepted order before finalizing it.")
     return True

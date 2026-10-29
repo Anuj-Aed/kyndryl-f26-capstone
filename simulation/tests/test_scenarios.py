@@ -58,7 +58,7 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(code, 0, self.stream.getvalue())
         self.assertEqual([c["checkpoint"] for c in backend.calls], ["amend", "accept"])
         self.assertEqual(backend.calls[0]["chain"], backend.calls[1]["chain"])
-        self.assertIn("AP and Payments will not run", self.stream.getvalue())
+        self.assertIn("Accounts Payable and Payments will not run", self.stream.getvalue())
 
     def test_wrong_journal_stops_remittance_and_leaves_bill_unpaid(self):
         backend = ServiceDouble()
@@ -92,9 +92,11 @@ class ScenarioTests(unittest.TestCase):
             def perform(self, *args):
                 return replace(super().perform(*args), outcome="rolled_back")
         backend = Rollback()
-        code, _ = self.run_case(backend, "--scenario", "S01")
+        code, directory = self.run_case(backend, "--scenario", "S01")
         self.assertEqual(code, 1)
         self.assertEqual([c["checkpoint"] for c in backend.calls], ["amend"])
+        events = [json.loads(line) for line in (directory / "events.jsonl").read_text().splitlines()]
+        self.assertFalse(any(e["status"] == "PERMIT" for e in events))
 
     def test_denial_with_business_write_is_failure(self):
         class BadGuard(ServiceDouble):
@@ -129,7 +131,7 @@ class ScenarioTests(unittest.TestCase):
         stream = self.stream
         class Observed(ServiceDouble):
             def perform(self, *args):
-                self.start_visible = "START" in stream.getvalue() and "Request PO amendment" in stream.getvalue()
+                self.start_visible = "START" in stream.getvalue() and "Procurement asks to change Caldwell's order" in stream.getvalue()
                 return super().perform(*args)
         backend = Observed()
         code, _ = self.run_case(backend, "--scenario", "S01")

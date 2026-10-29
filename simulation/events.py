@@ -59,8 +59,7 @@ class Events:
             color = {"PERMIT": "32", "PASS": "32", "DENY": "33", "FAIL": "31", "ERROR": "31", "START": "36"}.get(status)
             if self.colors and color:
                 label = f"\033[{color}m{label}\033[0m"
-            ids = "".join(f" {key}={fields[key]}" for key in ("decision_id", "audit_record_id") if fields.get(key))
-            print_progress(f"{stamp} +{event['elapsed_seconds']:6.1f}s [{scenario or 'RUN':>3}] {role:<23} {label} {message}{ids}", self.stream)
+            print_progress(f"{stamp} +{event['elapsed_seconds']:6.1f}s [{scenario or 'RUN':>3}] {role:<23} {label} {message}", self.stream)
 
     def close(self):
         self._file.close()

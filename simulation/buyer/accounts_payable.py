@@ -15,10 +15,10 @@ def post(task):
             or Decimal(state["bill_total"]) != total or Decimal(state["bill_residual"]) != total
             or Decimal(state["supplier_total"]) != total):
         raise IntegrationError("AP could not match the bill to the accepted supplier order")
-    if not task.perform("post", "Caldwell / AP", "Odoo", f"Post the exact linked draft bill for ${task.proposal['total']}"):
+    if not task.perform("post", "Caldwell / Accounts Payable", "Odoo"):
         return False
     task.delegate("ap", "payments", d3_claims)
     task.require_role("payments", bill_bound=True)
-    task.events.emit(task.id, "Caldwell / AP", "HANDOFF",
-                     "Posted bill → Payments; cap $8,000, journal BNK1, 30-minute window")
+    task.events.emit(task.id, "Caldwell / Accounts Payable", "HANDOFF",
+                     "Payments now has limited permission to pay this bill and notify Brenner. The amount, bank account and expiry restrictions will be checked again when it acts.")
     return True

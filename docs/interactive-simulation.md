@@ -3,8 +3,8 @@
 The `--step-by-step` setting adds browser-controlled execution to the existing
 scenario runner. The existing `--suite demo`, `--suite full`, `--scenario`,
 `--watch` and `--pace` settings keep their automatic behavior when this new flag
-is omitted. No fixtures, business permissions, verifier rules or expected
-scenario outcomes are changed.
+is omitted. Scenario titles and presenter messages use plain language. Purchase amounts,
+business permissions, verifier rules and expected scenario outcomes are unchanged.
 
 ## Start a walkthrough
 
@@ -58,6 +58,21 @@ Credential clocks keep running while paused. In particular, Payments' 30-minute
 window starts when that delegated credential is minted. Minting happens after
 its delegation step is approved; the runner never silently refreshes an expired
 credential or disables verification for a presentation.
+
+## Presenter messages
+
+Each upcoming action explains who is acting, what they are requesting and which
+company checks permission. Handoffs describe how authority gets narrower.
+Results explain the saved business change or the reason a request was blocked,
+including its effect on the remaining purchase steps. Payment messages distinguish
+an Odoo payment record from a real bank transfer; Brenner receives a payment notice.
+
+The browser uses **Your turn**, **Step started**, **Allowed**, **Blocked** and
+**Verified** as plain-language labels. Starting a step only lets the demo run;
+it does not bypass PortAuth. A deliberately blocked request can still belong to
+a verified scenario. Expand **Technical details** under an action result to see
+its original status, denial field, decision/audit identifiers and response time.
+The event log and reports retain the original machine-readable fields.
 
 ## Reports and lifecycle
 
