@@ -1,8 +1,8 @@
 # Guarded purchase-order line writes (W5.2, W5.3, W6.1)
 
 `portauth_odoo` now calls PortAuth before an agent writes a PO line. Human users
-retain normal Odoo behavior. Bill posting and payment registration still have
-ingress parsing only; their method adapters are W6.2 and W6.3.
+retain normal Odoo behavior. Bill posting and payment registration are guarded
+separately; see [`odoo-finance.md`](odoo-finance.md).
 
 ## Call path
 

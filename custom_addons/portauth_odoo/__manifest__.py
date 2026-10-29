@@ -5,7 +5,7 @@
     "category": "Technical",
     "author": "Capstone Team",
     "license": "LGPL-3",
-    "depends": ["purchase", "account", "rpc"],
+    "depends": ["purchase", "account", "payment", "rpc"],
     "data": [
         "security/portauth_security.xml",
         "security/ir.model.access.csv",

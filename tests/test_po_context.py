@@ -4,8 +4,13 @@ import json
 import unittest
 from datetime import datetime, timezone
 
-from portauth_chain.po_context import ProfileError, baseline_from_chain, price_increase_pct
-from portauth_chain.profiles import DEMO_CONTEXT, d1_claims, root_claims
+from portauth_chain.po_context import (
+    ProfileError,
+    baseline_from_chain,
+    bill_binding_from_chain,
+    price_increase_pct,
+)
+from portauth_chain.profiles import DEMO_CONTEXT, d1_claims, d2_claims, root_claims
 
 
 def token(claims):
@@ -57,6 +62,27 @@ class POContextTests(unittest.TestCase):
         self.child["constraints"][4]["value"] = 1100
         with self.assertRaises(ProfileError):
             baseline_from_chain([token(self.root), token(self.child)])
+
+    def test_bill_binding_from_leaf(self):
+        d2 = d2_claims(self.child, datetime.now(timezone.utc), bill_id="103")
+        self.assertEqual(bill_binding_from_chain([token(self.root), token(self.child), token(d2)]), "103")
+
+    def test_bill_binding_missing_duplicate_or_glob_rejected(self):
+        bound = {"type": "StringPatternConstraint", "field": "billId", "matchType": "exact", "pattern": "103"}
+        for mutate in (
+            lambda c: None,
+            lambda c: c["constraints"].extend([bound, dict(bound, pattern="104")]),
+            lambda c: c["constraints"].append(dict(bound, matchType="restricted_glob")),
+            lambda c: c["constraints"].append(dict(bound, type="EnumeratedListConstraint")),
+            lambda c: c["constraints"].append(dict(bound, pattern="0")),
+            lambda c: c["constraints"].append(dict(bound, pattern="1" * 19)),
+            lambda c: c["constraints"].append(dict(bound, pattern=103)),
+        ):
+            leaf = copy.deepcopy(self.child)
+            mutate(leaf)
+            with self.subTest(), self.assertRaises(ProfileError) as caught:
+                bill_binding_from_chain([token(leaf)])
+            self.assertNotIn(token(leaf).split(".")[1], str(caught.exception))
 
     def test_malformed_and_oversized_payloads_never_echo_credentials(self):
         duplicate = base64.urlsafe_b64encode(b'{"constraints":[],"constraints":[]}').decode().rstrip("=")
