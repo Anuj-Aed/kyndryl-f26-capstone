@@ -58,8 +58,8 @@ class Receiver:
             # independent engine must still verify every JWT and delegation link.
             try:
                 root = decode_unverified(chain[0])
-                if root.get("iss") != BUYER_ISSUER_ID or jwt.get_unverified_header(chain[0]).get("kid") != self.root_kid:
-                    return finish("DENY", "untrusted_issuer")
+                authority_failure = (root.get("iss") != BUYER_ISSUER_ID
+                                     or jwt.get_unverified_header(chain[0]).get("kid") != self.root_kid)
                 for token in chain:
                     claims = decode_unverified(token)
                     audience = claims.get("aud")
@@ -110,6 +110,8 @@ class Receiver:
                 unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}
                 return finish("ERROR" if unavailable else "DENY", reason, http=503 if unavailable else 403,
                               outcome="not_committed" if unavailable else "denied")
+            if authority_failure:
+                return finish("DENY", "untrusted_issuer")
             if not audit_id:
                 return finish("ERROR", "invalid_response", http=503, outcome="not_committed")
             if cached:

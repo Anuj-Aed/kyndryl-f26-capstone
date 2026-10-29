@@ -79,7 +79,7 @@ class IntegrationEnvTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_reports_every_missing_owner_at_once(self):
-        with mock.patch.dict("sys.modules", {BRIDGE: None}):
+        with mock.patch.dict("sys.modules", {BRIDGE: None}), mock.patch.object(integration_env, "KNOWN_PROVIDERS", {"finance": FINANCE}):
             owners = {m.owner for m in check_dependencies(self.root, {})}
         self.assertEqual(owners, {"Person 1", "Person 2", "Person 3", "Person 4"})
 
@@ -121,7 +121,8 @@ class IntegrationEnvTests(unittest.TestCase):
     def test_missing_provider_variable_names_variable_and_owner(self):
         self.populate()
         self.install_fakes()
-        missing = check_dependencies(self.root, {})
+        with mock.patch.object(integration_env, "KNOWN_PROVIDERS", {"finance": FINANCE}):
+            missing = check_dependencies(self.root, {})
         self.assertEqual({m.owner for m in missing}, {"Person 3", "Person 4"})
         details = " ".join(m.detail for m in missing)
         self.assertIn("PORTAUTH_SIMULATION_EVIDENCE_PROVIDER", details)

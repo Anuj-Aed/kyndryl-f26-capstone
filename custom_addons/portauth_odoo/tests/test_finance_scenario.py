@@ -232,3 +232,21 @@ class TestFinanceScenario(TransactionCase):
     def test_unknown_namespace_state_is_an_error(self):
         with self.assertRaises(UserError):
             self.Scenario.scenario_state("missing")
+
+    def test_observed_payment_requires_reconciliation_and_atomic_receipt(self):
+        _order, _line, bill = self.records(self.prepare())
+        with self.assertRaises(AccessError):
+            self.Scenario.observed_payment("ns-one")
+        bill.action_post()
+        self.pay(bill, 5245.0)
+        # An ordinary administrator payment has no guarded agent receipt.
+        with self.assertRaisesRegex(AccessError, "atomic payment receipt"):
+            self.Scenario.observed_payment("ns-one")
+
+    def test_observed_payment_is_admin_only_and_namespace_scoped(self):
+        self.prepare()
+        ap = self.env["res.users"].search([("login", "=", finance_seed.AGENT_LOGINS["ap"])])
+        with self.assertRaises(AccessError):
+            self.Scenario.with_user(ap).observed_payment("ns-one")
+        with self.assertRaises(AccessError):
+            self.Scenario.observed_payment("missing")

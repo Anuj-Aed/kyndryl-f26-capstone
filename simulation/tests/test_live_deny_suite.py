@@ -96,6 +96,9 @@ class FakeOdoo:
 
 class LiveDenySuiteTests(unittest.TestCase):
     def setUp(self):
+        registration = patch("portauth_chain.registration.register_fixture_prefixes")
+        registration.start()
+        self.addCleanup(registration.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.directory = Path(temp.name)

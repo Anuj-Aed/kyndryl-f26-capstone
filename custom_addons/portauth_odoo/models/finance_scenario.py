@@ -58,6 +58,26 @@ class PortAuthFinanceScenario(models.Model):
 
     @api.readonly
     @api.model
+    def observed_payment(self, namespace):
+        self._require_admin()
+        scenario = self.search([("namespace", "=", namespace)], limit=1)
+        bill = scenario.bill_id
+        payments = finance_seed.active_payments(bill) if bill else self.env["account.payment"]
+        if (not scenario or bill.state != "posted" or not bill.currency_id.is_zero(bill.amount_residual)
+                or len(payments) != 1):
+            raise AccessError("No single reconciled payment exists for this namespace.")
+        decisions = self.env["portauth.decision"].search([
+            ("operation", "=", "vendor_payment:register"),
+            ("resource", "=", f"/vendor-bills/{bill.id}/payments"),
+            ("presenter_id", "=", profiles.AGENTS["payments"]), ("final_outcome", "=", "committed")])
+        if len(decisions) != 1 or not self.env["portauth.receipt"].search_count([("decision_id", "=", decisions.id)]):
+            raise AccessError("No atomic payment receipt exists for this namespace.")
+        return {"committed": True, "payment_ref": str(payments.id), "bill_ref": str(bill.id),
+                "amount": finance_seed.decimal_string(payments.amount, bill.currency_id.decimal_places),
+                "currency": payments.currency_id.name, "journal_code": payments.journal_id.code}
+
+    @api.readonly
+    @api.model
     def finance_preflight(self):
         self._require_admin()
         checks = finance_seed.preflight_checks(self.env)

@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = "simulation.wbs_bridge"
-KNOWN_PROVIDERS = {"finance": "simulation.finance_provider"}
+KNOWN_PROVIDERS = {"finance": "simulation.finance_provider", "evidence": "simulation.evidence_provider", "vendor": "simulation.vendor_provider"}
 PROVIDER_OWNERS = {"finance": "Person 2", "evidence": "Person 3", "vendor": "Person 4"}
 BRENNER_SERVICES = ("brenner", "brenner-engine", "brenner-db", "brenner-jwks")
 DEFAULT_OUTPUT = Path(".portauth") / "integration.env"

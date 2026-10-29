@@ -6,11 +6,11 @@ calls. See [DESIGN.md](DESIGN.md) for the approved business design.
 
 ## Integration status
 
-The workflow, fixtures, clients, timeline, reports, and offline contracts are
-implemented. **Live execution requires completed WBS services and a seed/evidence
-bridge.** This checkout still lacks the bill/payment guards, Brenner receiver,
-multi-audience issuance, and native decision models/export. The simulation
-does not replace these features or silently select test services.
+The complete live bridge now uses real Finance, Evidence, and Vendor providers.
+Roots are issued with both receiver audiences; delegated tokens are explicitly
+registered before use. Both engines verify every link and fail closed on
+revocation lookup failures. See the [completion review](../docs/cross-company-completion-review.md)
+for local evidence and hosted CI limitations.
 
 The runner sends protected writes directly to Odoo JSON-2 and Brenner's
 `/order/accept` and `/remittance`. WBS cards do not define seed, state-read,
@@ -35,12 +35,10 @@ python3 -m scripts.fast_smoke
 # Enforce reproducible container/source/action references.
 python3 -m scripts.check_pins
 
-# After completing the WBS stack and the Person 1-4 integration pieces:
+# Build/configure the real integrated development stack:
+bash scripts/setup_integrated_stack.sh
 source .portauth/keys.env
-export PORTAUTH_SIMULATION_BRIDGE=simulation.wbs_bridge
-export PORTAUTH_SIMULATION_FINANCE_PROVIDER=simulation.finance_provider
-export PORTAUTH_SIMULATION_EVIDENCE_PROVIDER=<module from Person 3>
-export PORTAUTH_SIMULATION_VENDOR_PROVIDER=<module from Person 4>
+source .portauth/integration.env
 
 # Presentation: four scenarios, live browser timeline, readable pacing.
 python3 -m simulation.run --suite demo --watch --pace 1
@@ -68,17 +66,13 @@ vendor helpers; offline service doubles are contract tests only.
 
 ### Integrated stack and live acceptance
 
-`.github/workflows/integration.yml` runs the same commands. Until the Person 1-4
-branches merge, `python -m scripts.integration_env --check` exits 2 and names
-the missing dependency owner; that is the expected result, not a flake.
-
-The check will also keep exiting 2 after all four branches merge until each provider
-module name is registered: CI also needs `KNOWN_PROVIDERS` in
-`scripts/integration_env.py` extended, or workflow `env:` set, once Persons 3/4
-publish their provider module names.
+`.github/workflows/integration.yml` runs the same commands against a clean
+Docker stack. All three production provider names are registered in
+`scripts/integration_env.py`; missing imports/helpers still fail before setup.
+Use fresh run IDs: namespaces are immutable and are never silently reseeded.
 
 ```bash
-python3 -m scripts.integration_env --check   # exit 2 until Persons 1-4 merge
+python3 -m scripts.integration_env --check   # provider/import contracts
 bash scripts/setup_integrated_stack.sh       # combined Odoo + guard-demo + Brenner stack
 source .portauth/keys.env
 source .portauth/integration.env             # bridge and provider variables
@@ -94,6 +88,9 @@ python3 -m scripts.verify_live_run .portauth/simulation/ci-deny-local
 # Full S01-S08 simulation.
 python3 -m simulation.run --suite full --run-id ci-full-local
 python3 -m scripts.verify_live_run .portauth/simulation/ci-full-local
+
+# Isolated development stack only: briefly stop issuer; restore all test metadata.
+python3 -m simulation.tests.live_security_suite
 ```
 
 `verify_live_run` exits 0 on a verified run, 1 on a failed assertion and 2 on a
@@ -117,8 +114,8 @@ Get-Content -LiteralPath .portauth/keys.env | ForEach-Object {
 }
 $env:PORTAUTH_SIMULATION_BRIDGE = "simulation.wbs_bridge"
 $env:PORTAUTH_SIMULATION_FINANCE_PROVIDER = "simulation.finance_provider"
-$env:PORTAUTH_SIMULATION_EVIDENCE_PROVIDER = "<module from Person 3>"
-$env:PORTAUTH_SIMULATION_VENDOR_PROVIDER = "<module from Person 4>"
+$env:PORTAUTH_SIMULATION_EVIDENCE_PROVIDER = "simulation.evidence_provider"
+$env:PORTAUTH_SIMULATION_VENDOR_PROVIDER = "simulation.vendor_provider"
 .venv\Scripts\python.exe -m simulation.validate
 .venv\Scripts\python.exe -m simulation.run --suite demo --watch --pace 1
 ```

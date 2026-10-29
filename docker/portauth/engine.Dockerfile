@@ -8,9 +8,13 @@ COPY vendor/portauth/portauth-db/migrations/ ./vendor/portauth/portauth-db/migra
 COPY vendor/portauth/opa/policies/ ./vendor/portauth/opa/policies/
 RUN ./docker/portauth/verify-source.sh
 
+COPY docker/portauth/extensions/ /extensions/
+RUN node /extensions/apply.mjs /source/vendor/portauth
+
 FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
 
 ARG PORTAUTH_SOURCE_COMMIT
+ENV PORTAUTH_SOURCE_COMMIT=${PORTAUTH_SOURCE_COMMIT}
 LABEL org.opencontainers.image.source="https://github.com/kyndryl-open-source/aiagent-portable-authorization" \
       org.opencontainers.image.revision="${PORTAUTH_SOURCE_COMMIT}"
 

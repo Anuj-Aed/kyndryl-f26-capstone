@@ -76,8 +76,8 @@ def export_evidence(path, binding, *, audit_fetch=None):
     logical, attempts, audit_ids = {}, [], set()
     for row in rows:
         result = json.loads(row["response"])
-        logical[row["key"]] = dict(receiver="Brenner", idempotency_key=row["key"], **result)
-        attempts.append(dict(id=row["id"], idempotency_key=row["key"], evaluated_audit_id=row["evaluated_audit_id"], **result))
+        logical[row["key"]] = dict(receiver="Brenner", idempotency_key=row["key"], action=row["action"], **result)
+        attempts.append(dict(id=row["id"], action=row["action"], idempotency_key=row["key"], evaluated_audit_id=row["evaluated_audit_id"], **result))
         if row["evaluated_audit_id"]:
             audit_ids.add(row["evaluated_audit_id"])
     exports = {audit_id: audit_fetch(audit_id) for audit_id in sorted(audit_ids)} if audit_fetch else {}

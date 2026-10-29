@@ -15,6 +15,9 @@ from portauth_chain.fixtures import DENY_FIXTURES, INGRESS_ENFORCED, build_valid
 from portauth_chain.keys import KEY_NAMES, KeyConfigError, load_private_jwk
 from portauth_chain.profiles import AGENTS, AuthorizationContext
 from portauth_chain.tokens import decode_unverified
+from portauth_chain.registration import register_fixture_prefixes
+from portauth_chain.profiles import root_claims
+from simulation.clients import http_json
 
 ROOT = Path(__file__).resolve().parents[1]
 FAST_DENY = "expired"
@@ -66,12 +69,13 @@ def main(argv: list[str] | None = None) -> int:
         root = args.root.read_text(encoding="utf-8").strip()
         if not root:
             raise ValueError("live root credential is empty")
-        root_claims = decode_unverified(root)
-        if root_claims.get("sub") != AGENTS["coordinator"]:
+        root_payload = decode_unverified(root)
+        if root_payload.get("sub") != AGENTS["coordinator"]:
             raise RuntimeError("live root subject is not the coordinator")
         signers = {name: load_private_jwk(name) for name in KEY_NAMES}
         now = datetime.now(timezone.utc)
         valid_chain = build_valid_chain(signers, ctx, now, root_token=root)
+        register_fixture_prefixes(valid_chain)
         allowed = _evaluate(args.engine_url, ctx, valid_chain)
         if not allowed.allowed or not allowed.decision_id:
             raise RuntimeError(f"four-link chain was not permitted ({allowed.error or 'no decision'})")
@@ -91,7 +95,18 @@ def main(argv: list[str] | None = None) -> int:
                     )
 
         for fixture in selected:
-            chain = fixture.build(signers, ctx, now, root)
+            fixture_root = root
+            if fixture.name == "wrong_audience":
+                from portauth_chain.issue_root import issue_request
+                claims = root_claims(ctx, now)
+                claims["aud"] = "urn:portauth:receiver:unknown"
+                status, issued = http_json(os.environ.get("PORTAUTH_ISSUER_URL", "http://localhost:3100") + "/credentials/issue",
+                    issue_request(claims), {"Authorization": "Bearer " + os.environ.get("PORTAUTH_ISSUER_KEY", "dev-issuer-key-change-me")})
+                if status != 201:
+                    raise RuntimeError("Wrong-audience issuer fixture could not be created")
+                fixture_root = issued["credential"]
+            chain = fixture.build(signers, ctx, now, fixture_root)
+            register_fixture_prefixes(chain)
             denied = _evaluate(args.engine_url, ctx, chain)
             if denied.allowed or denied.error != fixture.expected_error or not denied.decision_id:
                 reason = denied.error or ("unexpected permit" if denied.allowed else "missing denial reason")

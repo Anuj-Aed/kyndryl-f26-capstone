@@ -21,3 +21,6 @@
 !vendor/portauth/portauth-issuer/package-lock.json
 !vendor/portauth/portauth-issuer/src/
 !vendor/portauth/portauth-issuer/src/**
+
+!docker/portauth/extensions/
+!docker/portauth/extensions/**

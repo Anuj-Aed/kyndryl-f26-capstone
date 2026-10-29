@@ -73,17 +73,17 @@ class BrennerTests(unittest.TestCase):
     def test_delegated_identity_cannot_be_a_root(self):
         status, _ = self.accept(chain=self.chain[1:])
         self.assertEqual(status, 403)
-        self.verifier.assert_not_called()
+        self.verifier.assert_called_once()
         self.assertEqual(snapshot(self.path, self.binding)["order_count"], 0)
 
-    def test_unknown_root_fails_before_key_discovery(self):
+    def test_unknown_root_is_refused_even_if_verifier_misconfigured(self):
         from portauth_chain.tokens import decode_unverified, sign
         claims = decode_unverified(self.chain[0])
         claims["iss"] = "http://reachable-test-issuer"
         token = sign(claims, generate_private_jwk("second-key"))
         status, body = self.accept(chain=[token, self.chain[1]])
         self.assertEqual((status, body["constraint"]), (403, "untrusted_issuer"))
-        self.verifier.assert_not_called()
+        self.verifier.assert_called_once()
         self.assertEqual(snapshot(self.path, self.binding)["order_count"], 0)
 
     def test_direct_store_mutation_without_capability_accepts_zero(self):

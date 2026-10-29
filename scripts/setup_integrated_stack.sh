@@ -22,9 +22,10 @@ bash scripts/setup_environment.sh
 bash scripts/setup_guard_demo.sh
 bash scripts/seed_canonical.sh
 docker compose --profile guard-demo --profile brenner up -d --build --wait --wait-timeout "$wait_timeout" \
-  brenner-db brenner-jwks brenner-engine brenner
+  brenner-db brenner-jwks brenner-engine
 "$test_python" -m brenner.setup --source .portauth/jwks --register
 docker compose --profile brenner restart brenner-engine
 docker compose --profile brenner up -d --wait --wait-timeout "$wait_timeout" brenner-engine
+docker compose --profile brenner up -d --build --wait --wait-timeout "$wait_timeout" brenner
 "$test_python" -m scripts.integration_env --write .portauth/integration.env
 echo "Integrated stack ready. source .portauth/keys.env && source .portauth/integration.env, then python -m simulation.run --suite full"

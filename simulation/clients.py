@@ -128,6 +128,18 @@ class LiveBackend:
             load_private_jwk(key, self.env)
         return metadata
 
+    def register_chain(self, chain):
+        # Only live backends perform registration. Test backends can implement
+        # their own lifecycle; normal wallet minting never silently sends HTTP.
+        registrar = getattr(self.bridge, "register_chain", None)
+        if callable(registrar):
+            return registrar(chain)
+        from portauth_chain.registration import register_chain
+        try:
+            return register_chain(chain, environ=self.env)
+        except Exception:
+            raise IntegrationError("Delegation registration failed; downstream actions stopped") from None
+
     def prepare(self, request):
         return self.bridge.prepare(request)
 

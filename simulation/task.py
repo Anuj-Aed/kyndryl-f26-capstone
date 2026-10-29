@@ -76,6 +76,12 @@ class Task:
         profile = builder(wallet.parent_claims, now, **profile_fields)
         Delegator(wallet).mint_child(AGENTS[child_role], profile["permissions"], profile["constraints"], now, profile["exp"])
         self.chain = list(wallet.chain)
+        # Unknown-root probes deliberately reach the receiver without trying to
+        # activate their untrusted authority in Caldwell's registry.
+        from portauth_chain.profiles import BUYER_ISSUER_ID
+        registrar = getattr(self.backend, "register_chain", None)
+        if callable(registrar) and decode_unverified(self.chain[0]).get("iss") == BUYER_ISSUER_ID:
+            registrar(list(self.chain))
 
     def perform(self, checkpoint, role, receiver, description):
         logical_action = "pay" if checkpoint == "pay_repeat" else checkpoint

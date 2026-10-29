@@ -288,7 +288,7 @@ class VerifyLiveRunTests(unittest.TestCase):
 
         run = happy_run(self.root)
         directory = run.finish()
-        with mock.patch("simulation.clients.urlopen", run.services), \
+        with mock.patch("scripts.verify_live_run.http_json", side_effect=lambda url, body=None, headers=None, **kw: __import__("simulation.clients", fromlist=["http_json"]).http_json(url, body, headers, opener=run.services)), \
                 mock.patch.dict("os.environ", ENV, clear=True), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main([str(directory)]), 0)
             run.services.bills[("db_S1", 41)] = {"state": "draft", "amount_total": 1.0, "amount_residual": 1.0}

@@ -1,5 +1,11 @@
 # Integration review: PRs #10–#14
 
+> Historical review/handoff. Its remaining W9.4/Vendor blockers have since been
+> implemented and tested. The current design is [shared-chain lifecycle](shared-chain-lifecycle.md);
+> current acceptance evidence is [completion review](cross-company-completion-review.md).
+> Statements below describe the earlier component-review state.
+
+
 Reviewed 2026-10-29. No GitHub PR has been merged by this review.
 
 ## Result

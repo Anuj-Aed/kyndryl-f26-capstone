@@ -154,8 +154,8 @@ Done:
 
 Not done:
 - WBS 1: vendor receiver (W1.1), full bill/journal/4-agent seed (W1.4), teammate README check (W1.6).
-- Live acceptance (W3.7, W10.1, W10.2) is wired in `integration.yml`, pending the A/B/C/D merges (bridge, finance provider, evidence provider, vendor provider). No live end-to-end completion is claimed; confirm passing `guard.yml` and `integration.yml` runs.
-- The fixed offline fixture default still uses `P00001`; guarded-demo issuance uses the actual Odoo scenario instead. A real PortAuth four-link allow and the 12 engine-enforced deny fixtures are wired into the guarded Linux workflow (`oversized` is delegated to `simulation.tests.live_deny_suite`), but were not run locally to avoid disturbing a separate local development stack already bound to the same ports. Full Caldwell/Brenner simulation acceptance still awaits the WBS bridge and live providers.
+- Live integration (W3.7, W9.4, W10.1, W10.2) is implemented and locally verified with both receivers. See [completion review](docs/cross-company-completion-review.md) and confirm hosted checks before merge.
+- Offline fixtures use `P00001`; live issuance binds actual Odoo records. The combined setup, eight live scenarios, all 13 deny fixtures, and two-receiver revocation/outage checks are documented in [simulation setup](simulation/README.md).
 - WBS 3, W5.4, W6.2–W6.4, and WBS 7–12.
 
 ## Tests

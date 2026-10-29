@@ -37,7 +37,7 @@ class IntegrationWorkflowTests(unittest.TestCase):
     def test_every_step_that_sources_the_integration_env_masks_the_admin_key(self):
         steps = re.split(r"\n      - name: ", _text())
         sourcing = [step for step in steps if "source .portauth/integration.env" in step]
-        self.assertEqual(len(sourcing), 3)
+        self.assertGreaterEqual(len(sourcing), 4)
         mask = 'echo "::add-mask::$PORTAUTH_FINANCE_ADMIN_KEY"'
         for step in sourcing:
             self.assertIn(mask, step)
@@ -46,7 +46,7 @@ class IntegrationWorkflowTests(unittest.TestCase):
 
     def test_dependency_check_step_names_what_it_needs(self):
         self.assertIn(
-            "name: Dependency check (fails until Persons 1–4 merge and provider names are registered)", _text())
+            "name: Check integration providers", _text())
 
     def test_no_step_hides_failures(self):
         text = _text()
@@ -61,6 +61,7 @@ class IntegrationWorkflowTests(unittest.TestCase):
             "simulation.run --scenario S01",
             "simulation.tests.live_deny_suite",
             "simulation.run --suite full",
+            "simulation.tests.live_security_suite",
         ):
             self.assertIn(needle, text)
         self.assertEqual(text.count("scripts.verify_live_run"), 3)
@@ -83,6 +84,7 @@ class IntegrationWorkflowTests(unittest.TestCase):
             "simulation.run --scenario S01",
             "simulation.tests.live_deny_suite",
             "simulation.run --suite full",
+            "simulation.tests.live_security_suite",
             "name: Upload public reports",
             "docker compose --profile guard-demo --profile brenner down --volumes",
         ]

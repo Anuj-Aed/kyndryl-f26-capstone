@@ -46,6 +46,8 @@ class LiveChainSmokeTests(unittest.TestCase):
         with patch.object(live_chain_smoke, "load_private_jwk", side_effect=self.keys.__getitem__), \
              patch.object(live_chain_smoke, "build_valid_chain", return_value=["root", "d1", "d2", "d3"]) as build, \
              patch.object(live_chain_smoke, "_evaluate", side_effect=results) as evaluate, \
+             patch.object(live_chain_smoke, "register_fixture_prefixes"), \
+             patch.object(live_chain_smoke, "http_json", return_value=(201, {"credential": self.root})), \
              contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             if clock is None:
                 code = live_chain_smoke.main(args)

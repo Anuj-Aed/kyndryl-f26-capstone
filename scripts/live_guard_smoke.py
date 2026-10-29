@@ -19,6 +19,8 @@ from portauth_chain.header import encode_chain
 from portauth_chain.issue_root import issue_request
 from portauth_chain.keys import load_private_jwk
 from portauth_chain.profiles import AGENTS, AuthorizationContext, d1_claims, root_claims
+from portauth_chain.registration import register_chain
+from uuid import uuid4
 from portauth_chain.tokens import decode_unverified, sign
 
 
@@ -40,6 +42,7 @@ def main(argv=None):
     now = datetime.now(timezone.utc)
     child = d1_claims(decode_unverified(root), now)
     chain = [root, sign(child, key)]
+    register_chain(chain)
 
     def rpc(method, body, credentials=None, attempt="guard-smoke"):
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + scenario["apiKey"],
@@ -87,7 +90,9 @@ def main(argv=None):
             "Authorization": "Bearer " + os.environ.get("PORTAUTH_ISSUER_KEY", "dev-issuer-key-change-me")})
         with urlopen(req, timeout=5) as response:
             token = json.load(response)["credential"]
-        return [token, sign(d1_claims(decode_unverified(token), now), key)]
+        variant = [token, sign(d1_claims(decode_unverified(token), now), key)]
+        register_chain(variant)
+        return variant
 
     for field, value in (("authorizationContext.poId", "PO-OTHER"),
                          ("authorizationContext.lineId", "999999999")):
@@ -111,8 +116,10 @@ def main(argv=None):
 
     write(original, issue_variant(wrong_currency), "wrong-currency", 403, "authorizationContext.currency")
     wrong_subject = copy.deepcopy(child)
-    wrong_subject["sub"] = AGENTS["ap"]
-    write(original, [root, sign(wrong_subject, key)], "wrong-presenter", 403, "subject_binding")
+    wrong_subject.update(sub=AGENTS["ap"], jti="urn:uuid:" + str(uuid4()))
+    subject_chain = [root, sign(wrong_subject, key)]
+    register_chain(subject_chain)
+    write(original, subject_chain, "wrong-presenter", 403, "subject_binding")
     expired = copy.deepcopy(child)
     expired.update(iat=int(now.timestamp()) - 120, nbf=int(now.timestamp()) - 120, exp=int(now.timestamp()) - 60)
     write(original, [root, sign(expired, key)], "expired-child", 403, "credential_expired")

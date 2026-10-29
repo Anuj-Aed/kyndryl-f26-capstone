@@ -158,10 +158,25 @@ def _deny(context: LiveDenyContext, fixture: DenyFixture, ingress: bool, row: di
     before = checked_snapshot(backend, binding)
     context.events.emit(SCENARIO, ROLE, "START", f"{name}: {fixture.proves}",
                         checkpoint="pay", receiver=RECEIVER, idempotency_key=key)
+    from portauth_chain.registration import register_fixture_prefixes
+    fixture_root = binding["root"]
+    if name == "wrong_audience":
+        from portauth_chain.issue_root import issue_request
+        from portauth_chain.profiles import root_claims
+        from simulation.clients import http_json
+        claims = root_claims(context.ctx, now)
+        claims["aud"] = "urn:portauth:receiver:unknown"
+        root_status, issued = http_json(os.environ.get("PORTAUTH_ISSUER_URL", "http://localhost:3100") + "/credentials/issue",
+            issue_request(claims), {"Authorization": "Bearer " + os.environ.get("PORTAUTH_ISSUER_KEY", "dev-issuer-key-change-me")})
+        if root_status != 201:
+            raise IntegrationError("Wrong-audience issuer fixture could not be created")
+        fixture_root = issued["credential"]
+    fixture_chain = fixture.build(context.signers, context.ctx, now, fixture_root, bill_id=bill)
+    register_fixture_prefixes(fixture_chain, environ=context.backend.env)
     status, body = backend.rpc(binding, "payments", "account.payment.register", "action_create_payments",
                                {"ids": [wizard[0]], "context": {"active_model": "account.move",
                                                                 "active_ids": [binding["bill_id"]]}},
-                               fixture.build(context.signers, context.ctx, now, binding["root"], bill_id=bill), key)
+                               fixture_chain, key)
     if status in (200, 201):
         row["actual_status"] = f"HTTP_{status}"
         raise AssertionError(f"{name}: unexpected permit")

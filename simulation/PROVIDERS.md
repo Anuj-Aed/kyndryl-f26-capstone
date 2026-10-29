@@ -6,14 +6,11 @@ ownership contract is [version 1.1](../docs/kyndryl-integration-contracts-v1.md)
 The bridge performs no authorization, business writes, state prediction, root
 signing, or payment reconciliation itself.
 
-The Finance, Evidence, and Vendor packages and Finance's `d2_claims(...,
-bill_id=...)` extension are **not present in the merged PR #9 foundation**.
-Those owners must supply live implementations of these Python adapters (or
-thin wrappers around their documented helpers). Their internal RPC routes and
-vendor payloads remain owner-defined. Offline tests use explicit doubles in
-`simulation/tests/provider_support.py`; production never imports them.
-Full-stack acceptance remains Person 5's integration work after the component
-PRs land. This change does not close live WBS acceptance.
+Production implementations are `simulation.finance_provider`,
+`simulation.evidence_provider`, and `simulation.vendor_provider`. The combined
+setup writes their configuration to `.portauth/integration.env`. Offline tests
+use explicit doubles; production never imports them. Current lifecycle details
+are in [the shared-chain implementation](../docs/shared-chain-lifecycle.md).
 
 ## Configuration
 
@@ -22,15 +19,14 @@ three owners:
 
 ```bash
 export PORTAUTH_SIMULATION_BRIDGE=simulation.wbs_bridge
-export PORTAUTH_SIMULATION_FINANCE_PROVIDER=<finance-helper-module>
-export PORTAUTH_SIMULATION_EVIDENCE_PROVIDER=<evidence-helper-module>
-export PORTAUTH_SIMULATION_VENDOR_PROVIDER=<vendor-helper-module>
+export PORTAUTH_SIMULATION_FINANCE_PROVIDER=simulation.finance_provider
+export PORTAUTH_SIMULATION_EVIDENCE_PROVIDER=simulation.evidence_provider
+export PORTAUTH_SIMULATION_VENDOR_PROVIDER=simulation.vendor_provider
 python3 -m simulation.run --suite full
 ```
 
-Replace the placeholders with actual import paths; they are not bundled modules
-or shell commands to run literally. Set these environment variables in the
-runner's process. The modules authenticate their setup/read calls using their
+These are the bundled production adapters. Set these environment variables in the
+runner's process, or source the generated integration environment. The modules authenticate their setup/read calls using their
 owner's configuration. Setup administrator credentials never become runtime
 role keys. Existing `PORTAUTH_ODOO_URL`, `PORTAUTH_BRENNER_URL`, signing keys,
 encoded chain headers, namespaces, and idempotency conventions remain intact.
@@ -39,7 +35,7 @@ forwarded to another URL. A repeated payment must retain the same wizard,
 bill, journal, amount and chain; changed native decision/audit correlation or
 an extra logical payment decision stops the script before remittance.
 
-There is no default provider, buyer-only mode, automatic reseed, HTTP task server,
+The setup command selects the production providers. There is no buyer-only mode, automatic reseed, HTTP task server,
 or financial retry. Missing configuration, helpers, schemas or readiness fails
 preflight. Exceptions crossing the provider boundary are replaced with a bounded
 message that omits provider exception text and service response bodies.
@@ -211,3 +207,12 @@ Runtime vendor requests retain `X-PortAuth-Chain` and `Idempotency-Key`; the
 mapper cannot add transport headers. Coordinate any receiver transport-auth
 extension with Person 1 before relying on it. A body presenter is never proof
 of identity, and audience/revocation checks must remain enabled.
+
+## Delegation registration extension
+
+Vendor additionally exports `register_chain(chain: list[str]) -> dict`. The live
+bridge calls it immediately after each local mint and before presenting the
+chain. It must confirm real issuer registration, or raise and stop downstream
+work. The wallet's offline mint operation itself remains local. See
+[shared-chain lifecycle](../docs/shared-chain-lifecycle.md) for authentication,
+exact-token binding, ancestor revocation, and failure semantics.
