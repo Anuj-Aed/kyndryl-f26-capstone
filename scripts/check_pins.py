@@ -33,7 +33,8 @@ def check_repository(root: Path = ROOT) -> None:
     for image in compose_images:
         validate_image_reference(image, "docker-compose.yml")
 
-    dockerfiles = sorted((root / "docker").rglob("*.Dockerfile"))
+    dockerfiles = sorted(path for path in (root / "docker").rglob("*")
+                         if path.is_file() and (path.name == "Dockerfile" or path.name.endswith(".Dockerfile")))
     if not dockerfiles:
         raise PinPolicyError("docker/: no Dockerfiles found")
     for path in dockerfiles:
@@ -53,8 +54,10 @@ def check_repository(root: Path = ROOT) -> None:
         content = path.read_text(encoding="utf-8")
         if "ARG PORTAUTH_SOURCE_COMMIT" in content:
             dockerfiles_using_source += 1
-    if dockerfiles_using_source != 2:
-        raise PinPolicyError("both PortAuth Dockerfiles must label images with the pinned source commit")
+            if 'org.opencontainers.image.revision="${PORTAUTH_SOURCE_COMMIT}"' not in content:
+                raise PinPolicyError(f"{path.relative_to(root)}: missing pinned source revision label")
+    if dockerfiles_using_source < 2:
+        raise PinPolicyError("PortAuth issuer and engine must consume the pinned source commit")
 
     manifest = root / "docker" / "portauth" / "source.sha256"
     entries: list[str] = []

@@ -30,11 +30,11 @@ class PinPolicyTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (root / "docker" / "issuer.Dockerfile").write_text(
-                "ARG PORTAUTH_SOURCE_COMMIT\nFROM node:20@sha256:" + "b" * 64 + "\n",
+                'ARG PORTAUTH_SOURCE_COMMIT\nLABEL org.opencontainers.image.revision="${PORTAUTH_SOURCE_COMMIT}"\nFROM node:20@sha256:'  + "b" * 64 + "\n",
                 encoding="utf-8",
             )
             (root / "docker" / "engine.Dockerfile").write_text(
-                "ARG PORTAUTH_SOURCE_COMMIT\nFROM node:20@sha256:" + "b" * 64 + "\n",
+                'ARG PORTAUTH_SOURCE_COMMIT\nLABEL org.opencontainers.image.revision="${PORTAUTH_SOURCE_COMMIT}"\nFROM node:20@sha256:'  + "b" * 64 + "\n",
                 encoding="utf-8",
             )
             (root / "docker" / "portauth").mkdir()
@@ -57,7 +57,7 @@ class PinPolicyTests(unittest.TestCase):
             )
             for name in ("issuer", "engine"):
                 (root / "docker" / f"{name}.Dockerfile").write_text(
-                    "ARG PORTAUTH_SOURCE_COMMIT\nFROM node:20@sha256:" + "b" * 64 + "\n",
+                    'ARG PORTAUTH_SOURCE_COMMIT\nLABEL org.opencontainers.image.revision="${PORTAUTH_SOURCE_COMMIT}"\nFROM node:20@sha256:'  + "b" * 64 + "\n",
                     encoding="utf-8",
                 )
             (root / "docker" / "portauth").mkdir()

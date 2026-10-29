@@ -46,6 +46,8 @@ class LiveChainSmokeTests(unittest.TestCase):
         with patch.object(live_chain_smoke, "load_private_jwk", side_effect=self.keys.__getitem__), \
              patch.object(live_chain_smoke, "build_valid_chain", return_value=["root", "d1", "d2", "d3"]) as build, \
              patch.object(live_chain_smoke, "_evaluate", side_effect=results) as evaluate, \
+             patch.object(live_chain_smoke, "_wrong_audience_root", return_value=self.root), \
+             patch.object(live_chain_smoke, "_check_oversized_ingress"), \
              contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = live_chain_smoke.main(args)
         return code, stdout.getvalue(), stderr.getvalue(), build, evaluate
@@ -54,14 +56,14 @@ class LiveChainSmokeTests(unittest.TestCase):
         results = [SimpleNamespace(allowed=True, decision_id="allow-audit", error=None)]
         results.extend(
             SimpleNamespace(allowed=False, decision_id=f"audit-{index}", error=fixture.expected_error)
-            for index, fixture in enumerate(DENY_FIXTURES)
+            for index, fixture in enumerate(DENY_FIXTURES) if fixture.name != "oversized"
         )
 
         code, stdout, stderr, build, evaluate = self.invoke(results)
 
         self.assertEqual(code, 0, stderr)
         self.assertEqual(build.call_count, 1)
-        self.assertEqual(evaluate.call_count, len(DENY_FIXTURES) + 1)
+        self.assertEqual(evaluate.call_count, len(DENY_FIXTURES))
         self.assertIn(f"rejected all {len(DENY_FIXTURES)} WBS deny fixtures", stdout)
 
     def test_wrong_live_denial_reason_fails_immediately(self):
@@ -75,6 +77,25 @@ class LiveChainSmokeTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(DENY_FIXTURES[0].expected_error, stderr)
         self.assertEqual(evaluate.call_count, 2)
+
+    def test_wrong_audience_uses_fresh_issuer_credential_instead_of_offline_resigning(self):
+        with patch.object(live_chain_smoke, "http_json", return_value=(201, {"credential": "issuer-signed-root"})) as call:
+            root = live_chain_smoke._wrong_audience_root(self.ctx, self.now)
+        self.assertEqual(root, "issuer-signed-root")
+        self.assertEqual(call.call_args.args[1]["audience"], "urn:portauth:receiver:unknown")
+        self.assertEqual(call.call_args.args[1]["agentId"], AGENTS["coordinator"])
+
+    def test_size_fixture_is_checked_at_odoo_ingress_and_requires_the_exact_denial(self):
+        scenario = json.loads(self.scenario_path.read_text())
+        scenario.update(apiKey="private-test-role-key", database="test")
+        self.scenario_path.write_text(json.dumps(scenario))
+        body = {"message": "PortAuth ingress: X-PortAuth-Chain exceeds 32768 bytes"}
+        with patch.object(live_chain_smoke, "http_json", return_value=(403, body)) as call:
+            live_chain_smoke._check_oversized_ingress(self.ctx, ["oversized-fixture"], self.scenario_path)
+        self.assertTrue(call.call_args.args[0].endswith("/json/2/purchase.order.line/write"))
+        with patch.object(live_chain_smoke, "http_json", return_value=(403, {"message": "permission_denied"})):
+            with self.assertRaises(RuntimeError):
+                live_chain_smoke._check_oversized_ingress(self.ctx, ["oversized-fixture"], self.scenario_path)
 
     def test_wrong_root_subject_fails_before_live_evaluation(self):
         claims = root_claims(self.ctx, self.now)
