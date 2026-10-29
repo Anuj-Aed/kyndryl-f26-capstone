@@ -28,6 +28,12 @@ virtual environment's `.venv\Scripts\python.exe`); module arguments are identica
 # Validate CSVs without contacting services or changing company data.
 python3 -m simulation.validate
 
+# Fast offline smoke: validates simulation fixtures and all WBS deny fixtures.
+python3 -m scripts.fast_smoke
+
+# Enforce reproducible container/source/action references.
+python3 -m scripts.check_pins
+
 # After completing the WBS stack and implementing its integration bridge:
 source .portauth/keys.env
 export PORTAUTH_SIMULATION_BRIDGE=your_wbs_package.simulation_bridge
@@ -41,6 +47,18 @@ python3 -m simulation.run --suite full
 # Focused walkthrough of rejection at both receivers.
 python3 -m simulation.run --scenario S02 --watch --pace 2
 ```
+
+The guarded stack workflow separately exercises the real PortAuth engine with
+one complete four-link allow chain and all 13 WBS deny fixtures:
+
+```bash
+source .portauth/keys.env
+python3 -m scripts.live_chain_smoke
+```
+
+This engine-level live check does not stand in for the eight live simulation
+scenarios. Those require the Person 1 bridge plus real finance, evidence, and
+vendor helpers; offline service doubles are contract tests only.
 
 Windows PowerShell setup, after completing the WBS stack and bridge:
 
@@ -171,3 +189,10 @@ Windows file-locking and legacy-console regressions are covered explicitly;
 exact Unix permission assertions run only where those permissions exist. The
 existing WBS CI remains responsible for Linux Docker full-stack acceptance
 and benchmarks; this matrix does not claim Windows/macOS live Docker acceptance.
+
+The fast smoke is intentionally offline and bounded to 30 seconds; it does not
+count as live acceptance. The guarded Linux workflow builds the combined
+Compose stack, then checks a real PortAuth four-credential allow and the full
+WBS deny-fixture set before the Odoo guarded-write checks. Full Caldwell/Brenner
+simulation acceptance still requires the completed WBS bridge and native
+evidence/state providers described in [INTEGRATION.md](INTEGRATION.md).

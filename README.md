@@ -7,10 +7,10 @@ Done:
 
 Not done:
 - WBS 1.1 (Compose stack): vendor receiver.
-- WBS 1.2 (Pin images and sources): CI check for `latest` tags.
+- WBS 1.2: pin enforcement is implemented in CI; confirm the first workflow run.
 - WBS 1.4 (Seed data): bill, journals, agent users, API keys.
-- WBS 1.5 (Smoke test): not in CI.
-- WBS 2.6 (Deny fixtures): not checked against the real engine.
+- WBS 1.5: the ≤30-second fixture smoke is implemented in CI; confirm the first workflow run.
+- WBS 2.6: the full deny-fixture engine check is wired into the guarded Linux workflow; it has not been run locally.
 
 ## Unit Test
 `test_malformed_constraint_is_rejected_not_raised`
@@ -127,6 +127,17 @@ source .portauth/keys.env
 
 The setup configures a development procurement account and rotates its demo API key. The smoke test edits the seeded RFQ and restores its initial product/price on success. Add `--exercise-outage` to test stopping and restarting the development engine. See [guard design, supported edits, and tests](docs/odoo-po-guard.md).
 
+The guarded workflow also runs the live four-link allow and all WBS deny fixtures:
+
+```bash
+source .portauth/keys.env
+.venv/bin/python -m scripts.live_chain_smoke
+```
+
+This checks PortAuth itself, not the full Caldwell/Brenner simulation. Live
+simulation acceptance still requires the separate WBS bridge and native
+evidence/state providers.
+
 ## Progress Check
 
 Done:
@@ -139,8 +150,8 @@ Done:
 - Optional guarded-demo setup exports actual PO/line/baseline values and serves agent public keys. A GitHub Actions workflow runs Python, Odoo, and live guard tests after push.
 
 Not done:
-- WBS 1: pin-policy CI check (W1.2), the separate ≤30-second fixture smoke target (W1.5), vendor receiver (W1.1), full bill/journal/4-agent seed (W1.4), teammate README check (W1.6). CI has not run for this local branch yet.
-- The fixed offline fixture default still uses `P00001`; guarded-demo issuance uses the actual Odoo scenario instead. The complete deny-fixture set is still primarily an offline suite.
+- WBS 1: vendor receiver (W1.1), full bill/journal/4-agent seed (W1.4), teammate README check (W1.6). Pin enforcement (W1.2) and the ≤30-second fixture smoke (W1.5) are wired into CI; confirm passing workflow results.
+- The fixed offline fixture default still uses `P00001`; guarded-demo issuance uses the actual Odoo scenario instead. A real PortAuth four-link allow and all 13 deny fixtures are wired into the guarded Linux workflow, but were not run locally because Docker Desktop is unavailable. Full Caldwell/Brenner simulation acceptance still awaits the WBS bridge and live providers.
 - WBS 3, W5.4, W6.2–W6.4, and WBS 7–12.
 
 ## Tests
