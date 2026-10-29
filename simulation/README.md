@@ -28,15 +28,19 @@ virtual environment's `.venv\Scripts\python.exe`); module arguments are identica
 # Validate CSVs without contacting services or changing company data.
 python3 -m simulation.validate
 
-# Fast offline smoke: validates simulation fixtures and all WBS deny fixtures.
+# Offline fixture contracts only. This is NOT W1.5: W1.5 is
+# `python3 -m scripts.live_chain_smoke --fast` against the live verifier.
 python3 -m scripts.fast_smoke
 
 # Enforce reproducible container/source/action references.
 python3 -m scripts.check_pins
 
-# After completing the WBS stack and implementing its integration bridge:
+# After completing the WBS stack and the Person 1-4 integration pieces:
 source .portauth/keys.env
-export PORTAUTH_SIMULATION_BRIDGE=your_wbs_package.simulation_bridge
+export PORTAUTH_SIMULATION_BRIDGE=simulation.wbs_bridge
+export PORTAUTH_SIMULATION_FINANCE_PROVIDER=simulation.finance_provider
+export PORTAUTH_SIMULATION_EVIDENCE_PROVIDER=<module from Person 3>
+export PORTAUTH_SIMULATION_VENDOR_PROVIDER=<module from Person 4>
 
 # Presentation: four scenarios, live browser timeline, readable pacing.
 python3 -m simulation.run --suite demo --watch --pace 1
@@ -60,6 +64,36 @@ This engine-level live check does not stand in for the eight live simulation
 scenarios. Those require the Person 1 bridge plus real finance, evidence, and
 vendor helpers; offline service doubles are contract tests only.
 
+### Integrated stack and live acceptance
+
+`.github/workflows/integration.yml` runs the same commands. Until the Person 1-4
+branches merge, `python -m scripts.integration_env --check` exits 2 and names
+the missing dependency owner; that is the expected result, not a flake.
+
+```bash
+python3 -m scripts.integration_env --check   # exit 2 until Persons 1-4 merge
+bash scripts/setup_integrated_stack.sh       # combined Odoo + guard-demo + Brenner stack
+source .portauth/keys.env
+source .portauth/integration.env             # bridge and provider variables
+
+# W10.1: S01 allow through payment, then verify the run directory.
+python3 -m simulation.run --scenario S01 --run-id ci-allow-local
+python3 -m scripts.verify_live_run .portauth/simulation/ci-allow-local
+
+# W10.2: named live deny suite for all 13 WBS deny fixtures.
+python3 -m simulation.tests.live_deny_suite --run-id ci-deny-local
+python3 -m scripts.verify_live_run .portauth/simulation/ci-deny-local
+
+# Full S01-S08 simulation.
+python3 -m simulation.run --suite full --run-id ci-full-local
+python3 -m scripts.verify_live_run .portauth/simulation/ci-full-local
+```
+
+`verify_live_run` exits 0 on a verified run, 1 on a failed assertion and 2 on a
+preflight or missing-dependency problem. Run directories hold owner-only
+evidence; only `summary.md` and `results.csv` are safe to share (CI uploads
+just those). `scripts.fast_smoke` stays offline and does not satisfy W1.5.
+
 Windows PowerShell setup, after completing the WBS stack and bridge:
 
 ```powershell
@@ -74,7 +108,10 @@ Get-Content -LiteralPath .portauth/keys.env | ForEach-Object {
         throw "Unexpected line in keys.env"
     }
 }
-$env:PORTAUTH_SIMULATION_BRIDGE = "your_wbs_package.simulation_bridge"
+$env:PORTAUTH_SIMULATION_BRIDGE = "simulation.wbs_bridge"
+$env:PORTAUTH_SIMULATION_FINANCE_PROVIDER = "simulation.finance_provider"
+$env:PORTAUTH_SIMULATION_EVIDENCE_PROVIDER = "<module from Person 3>"
+$env:PORTAUTH_SIMULATION_VENDOR_PROVIDER = "<module from Person 4>"
 .venv\Scripts\python.exe -m simulation.validate
 .venv\Scripts\python.exe -m simulation.run --suite demo --watch --pace 1
 ```

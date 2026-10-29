@@ -3,13 +3,14 @@
 Done:
 - Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
 - W1.3 PortAuth baseline ([`BASELINE.md`](BASELINE.md)).
+- W1.2 enforced in CI (`python -m scripts.check_pins`, covering every workflow).
+- W1.5 = `python -m scripts.live_chain_smoke --fast` in `guard.yml` (1 permit, 1 deny, ≤30 s against the live verifier). `scripts.fast_smoke` is offline only and is not W1.5.
 - All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 77 tests pass.
 
 Not done:
 - WBS 1.1 (Compose stack): vendor receiver.
-- WBS 1.2: pin enforcement is implemented in CI; confirm the first workflow run.
 - WBS 1.4 (Seed data): bill, journals, agent users, API keys.
-- WBS 1.5: the ≤30-second fixture smoke is implemented in CI; confirm the first workflow run.
+- Live acceptance (W3.7, W10.1, W10.2) is wired in `.github/workflows/integration.yml` but is pending the Person 1–4 merges; it fails at the dependency check until then. No live end-to-end completion is claimed.
 - WBS 2.6: the full deny-fixture engine check is wired into the guarded Linux workflow; it has not been run locally.
 
 ## Unit Test
@@ -143,6 +144,8 @@ evidence/state providers.
 Done:
 - Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
 - W1.3 baseline ([`BASELINE.md`](BASELINE.md)).
+- W1.2 enforced in CI (`python -m scripts.check_pins`).
+- W1.5 = `python -m scripts.live_chain_smoke --fast` in `guard.yml`; `scripts.fast_smoke` is offline only and is not W1.5.
 - All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 91 tests pass.
 - WBS 4, ingress in `portauth_odoo` (W4.1–W4.4): the JSON-2 hook is found and written up ([`docs/odoo-json2-hook.md`](docs/odoo-json2-hook.md)); agent writes need valid `X-PortAuth-Chain` and `Idempotency-Key` headers, else 403; protected methods read them with `ingress.current()`; agent group. Odoo tests: `scripts/test_odoo_module.sh`, also run by the smoke test.
 - After pulling this branch, re-run `./scripts/setup_environment.sh` to upgrade the dev database and add the agent group (until then every agent counts as a human).
@@ -150,7 +153,8 @@ Done:
 - Optional guarded-demo setup exports actual PO/line/baseline values and serves agent public keys. A GitHub Actions workflow runs Python, Odoo, and live guard tests after push.
 
 Not done:
-- WBS 1: vendor receiver (W1.1), full bill/journal/4-agent seed (W1.4), teammate README check (W1.6). Pin enforcement (W1.2) and the ≤30-second fixture smoke (W1.5) are wired into CI; confirm passing workflow results.
+- WBS 1: vendor receiver (W1.1), full bill/journal/4-agent seed (W1.4), teammate README check (W1.6).
+- Live acceptance (W3.7, W10.1, W10.2) is wired in `integration.yml`, pending the A/B/C/D merges (bridge, finance provider, evidence provider, vendor provider). No live end-to-end completion is claimed; confirm passing `guard.yml` and `integration.yml` runs.
 - The fixed offline fixture default still uses `P00001`; guarded-demo issuance uses the actual Odoo scenario instead. A real PortAuth four-link allow and all 13 deny fixtures are wired into the guarded Linux workflow, but were not run locally because Docker Desktop is unavailable. Full Caldwell/Brenner simulation acceptance still awaits the WBS bridge and live providers.
 - WBS 3, W5.4, W6.2–W6.4, and WBS 7–12.
 
