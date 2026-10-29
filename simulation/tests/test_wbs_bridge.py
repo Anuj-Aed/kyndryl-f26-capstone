@@ -42,6 +42,17 @@ class BridgeTests(unittest.TestCase):
         return self.providers.service.perform(action, self.binding, self.request["offer"],
                                                chain, key)
 
+    def test_native_replay_attempt_preserves_the_committed_logical_outcome(self):
+        record = {"receiver": "Odoo", "idempotency_key": "repeat", "status": "PERMIT", "constraint": "",
+                  "decision_id": "local-real", "audit_record_id": "engine-real", "outcome": "committed",
+                  "attempts": [{"outcome": "committed"}, {"outcome": "replayed"}]}
+        self.assertEqual(wbs_bridge._result(record, "Odoo", "repeat")["outcome"], "committed")
+        with self.assertRaises(IntegrationError):
+            wbs_bridge._result({**record, "attempts": [{"outcome": "replayed"}]}, "Odoo", "repeat")
+        for status, outcome in (("DENY", "denied"), ("PERMIT", "rolled_back")):
+            with self.assertRaises(IntegrationError):
+                wbs_bridge._result({**record, "status": status, "outcome": outcome}, "Odoo", "repeat")
+
     def test_preflight_calls_all_owners_and_aggregates_checked_metadata(self):
         self.assertEqual(set(self.bridge.metadata["capabilities"]), REQUIRED_CAPABILITIES)
         self.assertEqual(self.bridge.metadata["audiences"], ["http://portauth-engine:3200", "brenner"])

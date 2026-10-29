@@ -118,6 +118,11 @@ method and HTTP status, never a response body.
 
 ## Evidence adapter (Person 3)
 
+Use `PORTAUTH_SIMULATION_EVIDENCE_PROVIDER=simulation.evidence_provider`. It
+uses the same Odoo URL/database and `PORTAUTH_FINANCE_ADMIN_KEY` as Finance,
+with authenticated namespace-scoped native reads; no role keys or HTTP success
+bodies substitute for evidence.
+
 ```python
 def resolve_action(action, binding, key, http_status, body) -> dict: ...
 def snapshot(binding: dict) -> dict: ...
@@ -149,8 +154,9 @@ A resolved native record includes:
 Return `DENY` only with a native ID, the actual failed constraint/reason and
 final `denied` outcome. A permit followed by rollback remains `rolled_back`;
 the task stops. Nonfinal outcomes never become commits. `ERROR` stops the task.
-Odoo requires a local W7 ID and all actual attempts, with the final attempt's
-outcome matching the logical record. Keep local `decision_id` distinct from
+Odoo requires a local W7 ID and all actual attempts. The final attempt matches
+the logical outcome, or is `replayed` for a `PERMIT` logical record whose outcome
+remains `committed`. Keep local `decision_id` distinct from
 the engine ID: `AuthorizationResult.decision_id` maps to `audit_record_id` here.
 Normalize only known verification reasons; preserve original private evidence.
 An unrelated JWKS outage is never `untrusted_issuer`.
