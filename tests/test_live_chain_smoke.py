@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from portauth_chain.fixtures import DENY_FIXTURES
+from portauth_chain.fixtures import DENY_FIXTURES, INGRESS_ENFORCED
 from portauth_chain.keys import KEY_NAMES, generate_private_jwk, kid_for
 from portauth_chain.profiles import AGENTS, AuthorizationContext, root_claims
 from portauth_chain.tokens import sign
@@ -40,29 +40,82 @@ class LiveChainSmokeTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def invoke(self, results):
-        args = ["--root", str(self.root_path), "--scenario", str(self.scenario_path)]
+    def invoke(self, results, extra_args=(), clock=None):
+        args = ["--root", str(self.root_path), "--scenario", str(self.scenario_path), *extra_args]
         stdout, stderr = io.StringIO(), io.StringIO()
         with patch.object(live_chain_smoke, "load_private_jwk", side_effect=self.keys.__getitem__), \
              patch.object(live_chain_smoke, "build_valid_chain", return_value=["root", "d1", "d2", "d3"]) as build, \
              patch.object(live_chain_smoke, "_evaluate", side_effect=results) as evaluate, \
              contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            code = live_chain_smoke.main(args)
+            if clock is None:
+                code = live_chain_smoke.main(args)
+            else:
+                with patch.object(live_chain_smoke.time, "monotonic", side_effect=clock):
+                    code = live_chain_smoke.main(args)
         return code, stdout.getvalue(), stderr.getvalue(), build, evaluate
 
-    def test_requires_live_allow_then_every_full_deny_fixture(self):
+    def test_requires_live_allow_then_every_engine_deny_fixture(self):
+        engine = [f for f in DENY_FIXTURES if f.name not in INGRESS_ENFORCED]
         results = [SimpleNamespace(allowed=True, decision_id="allow-audit", error=None)]
         results.extend(
             SimpleNamespace(allowed=False, decision_id=f"audit-{index}", error=fixture.expected_error)
-            for index, fixture in enumerate(DENY_FIXTURES)
+            for index, fixture in enumerate(engine)
         )
 
         code, stdout, stderr, build, evaluate = self.invoke(results)
 
         self.assertEqual(code, 0, stderr)
         self.assertEqual(build.call_count, 1)
-        self.assertEqual(evaluate.call_count, len(DENY_FIXTURES) + 1)
-        self.assertIn(f"rejected all {len(DENY_FIXTURES)} WBS deny fixtures", stdout)
+        self.assertEqual(evaluate.call_count, len(engine) + 1)
+        self.assertIn(f"rejected all {len(engine)} engine-enforced WBS deny fixtures", stdout)
+
+    def test_full_mode_sends_every_engine_fixture_but_not_ingress_ones(self):
+        engine = [f for f in DENY_FIXTURES if f.name not in INGRESS_ENFORCED]
+        results = [SimpleNamespace(allowed=True, decision_id="allow-audit", error=None)]
+        results.extend(
+            SimpleNamespace(allowed=False, decision_id=f"audit-{index}", error=fixture.expected_error)
+            for index, fixture in enumerate(engine)
+        )
+
+        code, stdout, stderr, _, evaluate = self.invoke(results)
+
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(evaluate.call_count, len(engine) + 1)
+        self.assertIn("oversized: enforced at Odoo ingress; covered by simulation.tests.live_deny_suite", stdout)
+
+    def test_fast_mode_sends_one_permit_and_one_deny(self):
+        results = [
+            SimpleNamespace(allowed=True, decision_id="allow-audit", error=None),
+            SimpleNamespace(allowed=False, decision_id="deny-audit", error="credential_expired"),
+        ]
+
+        code, stdout, stderr, _, evaluate = self.invoke(results, ["--fast"])
+
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(evaluate.call_count, 2)
+        self.assertIn("W1.5", stdout)
+
+    def test_fast_mode_fails_when_over_30_seconds(self):
+        results = [
+            SimpleNamespace(allowed=True, decision_id="allow-audit", error=None),
+            SimpleNamespace(allowed=False, decision_id="deny-audit", error="credential_expired"),
+        ]
+
+        code, _, stderr, _, _ = self.invoke(results, ["--fast"], clock=[0.0, 30.5])
+
+        self.assertEqual(code, 1)
+        self.assertIn("30", stderr)
+
+    def test_fast_mode_rejects_permit_for_deny_fixture(self):
+        results = [
+            SimpleNamespace(allowed=True, decision_id="allow-audit", error=None),
+            SimpleNamespace(allowed=True, decision_id="deny-audit", error=None),
+        ]
+
+        code, _, stderr, _, _ = self.invoke(results, ["--fast"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("unexpected permit", stderr)
 
     def test_wrong_live_denial_reason_fails_immediately(self):
         results = [

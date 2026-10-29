@@ -33,7 +33,12 @@ jobs:
         run: bash scripts/smoke_test_environment.sh
       - name: Configure the guarded-write scenario
         run: bash scripts/setup_guard_demo.sh
-      - name: Live four-link allow and complete deny-fixture suite
+      - name: W1.5 live verifier smoke (1 permit, 1 deny, ≤30 s)
+        shell: bash
+        run: |
+          source .portauth/keys.env
+          .venv/bin/python -m scripts.live_chain_smoke --fast
+      - name: Engine-level four-link allow and engine-enforced deny fixtures
         shell: bash
         run: |
           source .portauth/keys.env

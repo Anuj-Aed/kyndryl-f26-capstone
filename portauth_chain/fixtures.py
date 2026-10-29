@@ -197,6 +197,8 @@ DENY_FIXTURES: tuple[DenyFixture, ...] = (
 # Fixtures that must re-sign the root, so they are only meaningful against a
 # verifier whose root check fails before the revocation check (audience does).
 ROOT_MUTATING = frozenset({"wrong_audience"})
+# Odoo ingress, not the engine, enforces the 32 KiB header limit.
+INGRESS_ENFORCED = frozenset({"oversized"})
 
 
 def write_fixtures(out_dir: Path, signers: Signers, ctx: AuthorizationContext, now: datetime,

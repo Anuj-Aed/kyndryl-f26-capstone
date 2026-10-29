@@ -6,16 +6,19 @@ import argparse
 import json
 import os
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from portauth_chain.authorization import authorize
-from portauth_chain.fixtures import DENY_FIXTURES, build_valid_chain, payment_context
+from portauth_chain.fixtures import DENY_FIXTURES, INGRESS_ENFORCED, build_valid_chain, payment_context
 from portauth_chain.keys import KEY_NAMES, KeyConfigError, load_private_jwk
 from portauth_chain.profiles import AGENTS, AuthorizationContext
 from portauth_chain.tokens import decode_unverified
 
 ROOT = Path(__file__).resolve().parents[1]
+FAST_DENY = "expired"
+FAST_BUDGET_SECONDS = 30
 
 
 def _context(path: Path) -> AuthorizationContext:
@@ -50,7 +53,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=ROOT / ".portauth" / "odoo-root.jwt")
     parser.add_argument("--scenario", type=Path, default=ROOT / ".portauth" / "odoo-scenario.json")
     parser.add_argument("--engine-url", default=os.environ.get("PORTAUTH_ENGINE_URL", "http://localhost:3200"))
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help=f"W1.5: send one permit and the {FAST_DENY!r} deny fixture, within {FAST_BUDGET_SECONDS} s",
+    )
     args = parser.parse_args(argv)
+    started = time.monotonic()
 
     try:
         ctx = _context(args.scenario)
@@ -68,7 +77,18 @@ def main(argv: list[str] | None = None) -> int:
             raise RuntimeError(f"four-link chain was not permitted ({allowed.error or 'no decision'})")
         print(f"PASS: live four-link allow; audit={allowed.decision_id}")
 
-        for fixture in DENY_FIXTURES:
+        if args.fast:
+            selected = [fixture for fixture in DENY_FIXTURES if fixture.name == FAST_DENY]
+        else:
+            selected = [fixture for fixture in DENY_FIXTURES if fixture.name not in INGRESS_ENFORCED]
+            for fixture in DENY_FIXTURES:
+                if fixture.name in INGRESS_ENFORCED:
+                    print(
+                        f"DELEGATED: {fixture.name}: enforced at Odoo ingress; "
+                        "covered by simulation.tests.live_deny_suite"
+                    )
+
+        for fixture in selected:
             chain = fixture.build(signers, ctx, now, root)
             denied = _evaluate(args.engine_url, ctx, chain)
             if denied.allowed or denied.error != fixture.expected_error or not denied.decision_id:
@@ -77,11 +97,24 @@ def main(argv: list[str] | None = None) -> int:
                     f"live deny fixture {fixture.name!r} expected {fixture.expected_error!r}, got {reason!r}"
                 )
             print(f"PASS: live deny {fixture.name}; reason={denied.error}; audit={denied.decision_id}")
+
+        if args.fast:
+            elapsed = time.monotonic() - started
+            if elapsed > FAST_BUDGET_SECONDS:
+                raise RuntimeError(
+                    f"W1.5 live verifier smoke took {elapsed:.2f}s, over the {FAST_BUDGET_SECONDS} s budget"
+                )
     except (KeyConfigError, OSError, ValueError, RuntimeError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
 
-    print(f"PASS: live engine accepted the valid chain and rejected all {len(DENY_FIXTURES)} WBS deny fixtures.")
+    if args.fast:
+        print(f"PASS: W1.5 live verifier smoke (1 permit, 1 deny) in {elapsed:.2f}s")
+    else:
+        print(
+            f"PASS: live engine accepted the valid chain and rejected all {len(selected)} "
+            "engine-enforced WBS deny fixtures."
+        )
     return 0
 
 
