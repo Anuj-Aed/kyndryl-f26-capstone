@@ -65,7 +65,10 @@ def _result(record, receiver, key):
         attempts = record.get("attempts")
         if receiver == "Odoo" and (not isinstance(attempts, list) or not attempts
                 or any(not isinstance(a, dict) or not isinstance(a.get("outcome"), str) for a in attempts)
-                or attempts[-1]["outcome"] != result.outcome):
+                or (attempts[-1]["outcome"] != result.outcome
+                    and not (attempts[-1]["outcome"] == "replayed" and result.status == "PERMIT"
+                             and result.outcome == "committed"
+                             and any(a["outcome"] == "committed" for a in attempts[:-1])))):
             raise IntegrationError("Odoo lookup requires consistent native attempts")
         if result.status == "DENY" and result.outcome != "denied":
             raise IntegrationError("native denial has no final denied outcome")

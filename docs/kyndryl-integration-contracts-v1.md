@@ -296,7 +296,7 @@ Counts initially equal zero, including payment decisions. The draft bill already
 }
 ```
 
-Odoo entries require actual attempt records and a final attempt outcome matching the resolved action. Brenner need not use Odoo's models, but its native audit/receipt must be real. S08 has one logical payment decision and one payment; repeated checkpoints resolve to the same decision/audit correlation. Retain chain, issuers, permissions, verdict, failed constraint, all attempts and final outcome in original private exports.
+Odoo entries require actual attempt records and a final attempt outcome matching the resolved action. A committed logical permit may instead end with an actual `replayed` attempt; retain `outcome=committed` on the logical record and preserve the replay attempt verbatim. Brenner need not use Odoo's models, but its native audit/receipt must be real. S08 has one logical payment decision and one payment; repeated checkpoints resolve to the same decision/audit correlation. Retain chain, issuers, permissions, verdict, failed constraint, all attempts and final outcome in original private exports.
 
 C/D provide the native extraction required by this bridge now. E/A assemble it. Full auditor UI and polished user-facing W8 export remain separate cards; they are not prerequisites for extracting genuine evidence or reasons to fabricate it in the bridge.
 
