@@ -45,7 +45,7 @@ opa_result="$(
       }
     }'
 )"
-python3 -c \
+"${test_python}" -c \
   'import json, sys; result = json.loads(sys.argv[1]); assert result.get("result") is True, result' \
   "${opa_result}"
 echo "PASS: mounted OPA reference policy returned allow=true for valid input."
@@ -60,6 +60,6 @@ echo "PASS: Python unit tests passed."
 ./scripts/test_odoo_module.sh
 echo "PASS: portauth_odoo Odoo tests passed."
 
-python3 scripts/live_portauth_smoke.py
+"${test_python}" scripts/live_portauth_smoke.py
 
 echo "PASS: full environment smoke test completed successfully."

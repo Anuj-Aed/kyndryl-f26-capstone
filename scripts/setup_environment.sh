@@ -6,15 +6,27 @@ readonly ODOO_MODULE="portauth_odoo"
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repository_root}"
+if [[ -n "${PORTAUTH_PYTHON:-}" ]]; then
+  test_python="$PORTAUTH_PYTHON"
+elif [[ -x .venv/bin/python ]]; then
+  test_python=".venv/bin/python"
+elif [[ -x .venv/Scripts/python.exe ]]; then
+  test_python=".venv/Scripts/python.exe"
+else
+  test_python="python3"
+fi
 
 fail() {
   echo "ERROR: $*" >&2
   exit 1
 }
 
-for command_name in docker git curl python3; do
+for command_name in docker git curl; do
   command -v "${command_name}" >/dev/null 2>&1 || fail "${command_name} is required."
 done
+# Run it rather than look it up: Windows' Microsoft Store python3 alias exists
+# on PATH but only prints an install hint and exits 49.
+"${test_python}" -c '' >/dev/null 2>&1 || fail "Python 3 is required (${test_python}); create .venv or set PORTAUTH_PYTHON."
 docker info >/dev/null 2>&1 || fail "Docker is not running or is not accessible."
 docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is required."
 

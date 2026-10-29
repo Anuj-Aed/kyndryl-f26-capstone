@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Resolve the virtualenv from the repository root without changing the caller's
+# directory, which relative PORTAUTH_CREDENTIAL_FILE values depend on.
+repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -n "${PORTAUTH_PYTHON:-}" ]]; then
+  test_python="$PORTAUTH_PYTHON"
+elif [[ -x "${repository_root}/.venv/bin/python" ]]; then
+  test_python="${repository_root}/.venv/bin/python"
+elif [[ -x "${repository_root}/.venv/Scripts/python.exe" ]]; then
+  test_python="${repository_root}/.venv/Scripts/python.exe"
+else
+  test_python="python3"
+fi
+
 ISSUER_URL="${PORTAUTH_ISSUER_URL:-http://localhost:3100}"
 ENGINE_URL="${PORTAUTH_ENGINE_URL:-http://localhost:3200}"
 ISSUER_KEY="${PORTAUTH_ISSUER_KEY:-dev-issuer-key-change-me}"
@@ -65,7 +78,7 @@ curl --fail --silent --show-error \
       }
     ]
   }' |
-  python3 -c 'import json, pathlib, sys; pathlib.Path(sys.argv[1]).write_text(json.load(sys.stdin)["credential"] + "\n", encoding="utf-8")' "$credential_temp"
+  "$test_python" -c 'import json, pathlib, sys; pathlib.Path(sys.argv[1]).write_text(json.load(sys.stdin)["credential"] + "\n", encoding="utf-8")' "$credential_temp"
 
 mv -f "$credential_temp" "$CREDENTIAL_FILE"
 trap - EXIT
