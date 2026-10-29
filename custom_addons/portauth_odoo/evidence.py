@@ -184,7 +184,7 @@ def _constraint(result) -> str:
     return (result.error or "")[:200]
 
 
-def _record_engine_result(registry, decision_id: int, result):
+def _record_engine_result(registry, decision_id: int, result, *, attempt_id: int, context: dict):
     verdict = "permit" if result.allowed else ("deny" if result.decision_id else "error")
     outcome = "pending" if result.allowed else ("denied" if verdict == "deny" else "error")
     constraint = "" if result.allowed else _constraint(result)
@@ -199,6 +199,10 @@ def _record_engine_result(registry, decision_id: int, result):
                 WHERE id = %s""",
             [verdict, constraint or None, result.decision_id, _json(response), outcome, SUPERUSER_ID, decision_id],
         )
+
+        cr.execute("UPDATE portauth_decision SET context_json = %s WHERE id = %s", [_json(context), decision_id])
+        cr.execute("UPDATE portauth_attempt SET engine_audit_id = %s, engine_response_json = %s, detail = %s WHERE id = %s",
+                   [result.decision_id, _json(response), constraint or None, attempt_id])
 
     _own_cursor(registry, transaction)
     return verdict, outcome, constraint
@@ -337,12 +341,8 @@ def authorize_claim(env, claim, *, context, authorize_call):
     # A rolled-back business attempt must recheck expiry and revocation. Its
     # previous permit never authorizes a new mutation.
     engine_result = authorize_call()
-    verdict, outcome, _ = _record_engine_result(env.registry, claim._record_id, engine_result)
-    def record_context(cr):
-        cr.execute("UPDATE portauth_decision SET context_json = %s WHERE id = %s", [_json(context), claim._record_id])
-        cr.execute("UPDATE portauth_attempt SET engine_audit_id = %s, engine_response_json = %s WHERE id = %s",
-                   [engine_result.decision_id, _json(engine_result.response or {}), claim._attempt_id])
-    _own_cursor(env.registry, record_context)
+    verdict, outcome, _ = _record_engine_result(
+        env.registry, claim._record_id, engine_result, attempt_id=claim._attempt_id, context=context)
     decision = _own_cursor(env.registry, lambda cr: _row(cr, decision_id=claim._record_id))
     if verdict != "permit":
         _finish(env.registry, claim._record_id, claim._attempt_id, outcome)
