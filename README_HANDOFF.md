@@ -144,7 +144,7 @@ Payment-specific cases S04–S06/S08 remain in the original runner.
 
 Validation on October 29, 2026:
 
-- **274 host tests** passed.
+- **277 host tests** passed.
 - **164 simulation tests** passed, including six new offer-workflow tests.
 - **134 Caldwell Odoo tests** passed on a disposable copy of its database.
 - **14 Brenner Odoo tests** passed in a separate test database.
@@ -157,7 +157,25 @@ Validation on October 29, 2026:
   for the original eight-scenario regression run.
 - Python/browser-JavaScript syntax and `git diff --check` passed.
 
-Useful verification commands:
+Run every maintained test/acceptance group against the already-running local
+stack with one command:
+
+```bash
+bash scripts/test_all.sh
+```
+
+It discovers the existing Compose projects/configuration, loads local environment
+files, uses Brenner Odoo on port 8070, and prints **FINAL ACCEPTANCE: PASS** only
+when all twelve groups pass. This command was run locally and all twelve passed on
+October 29, 2026. It includes the unit/offline suites, image pins,
+both native Odoo modules, full S01–S08 and signed-audit verification, all four
+new offer workflows, live deny fixtures, supplier bypass/concurrency and
+revocation/outage checks. It briefly restarts Caldwell and tests an issuer outage;
+stop interactive walkthroughs first. Logs and `summary.json` are written privately
+to `.portauth/test-runs/<run-id>/`. Python dependencies and the integrated/extra
+Odoo stacks must already be set up. The runner does not rebuild/reset your stack.
+
+Useful individual verification commands:
 
 ```bash
 python -m unittest discover -s tests

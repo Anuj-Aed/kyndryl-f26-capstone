@@ -261,3 +261,19 @@ evidence/state providers described in [INTEGRATION.md](INTEGRATION.md).
 browser-controlled walkthrough with the agent running before Brenner's offer.
 Both applications check permission before the runner requests either order update.
 See [the flow and failure behavior](../docs/offer-driven-simulation.md).
+
+### One-command full local acceptance
+
+From an initialized checkout with both local Odoo instances running:
+
+```bash
+bash scripts/test_all.sh
+```
+
+This runs the unit/offline contracts, both native addon suites, live full/deny/offer
+workflows, audit verification, supplier concurrency/bypasses and revocation/outage
+checks. It uses the current stack's actual Compose configuration. Stop interactive
+walkthroughs first: native tests briefly restart Caldwell, and security acceptance
+briefly stops the issuer. The final banner is `FINAL ACCEPTANCE: PASS` only when
+all twelve groups succeed. Private logs and a JSON summary are under
+`.portauth/test-runs/`.
