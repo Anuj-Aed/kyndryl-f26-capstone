@@ -43,13 +43,14 @@ def validate_snapshot(state):
 
 
 class Task:
-    def __init__(self, *, scenario, order, policy, proposal, binding, backend, events, environ, pace=0):
+    def __init__(self, *, scenario, order, policy, proposal, binding, backend, events, environ, pace=0, step_control=None):
         self.scenario, self.order, self.policy, self.proposal = scenario, order, policy, proposal
         self.binding, self.backend, self.events, self.environ = binding, backend, events, environ
         self.id = scenario["scenario_id"]
         self.chain = [binding["root"]]
         self.actions = []
         self.pace = pace
+        self.step_control = step_control
         self.increase = f"{(Decimal(proposal['unit_price']) / Decimal(order['original_unit_price']) - 1) * 100:.1f}"
 
     def require_committed(self, *checkpoints):
@@ -70,7 +71,21 @@ class Task:
             if bindings != [expected]:
                 raise IntegrationError("financial handoff must bind the exact bill")
 
+    def wait_step(self, *, role, label, message, kind, receiver=''):
+        if self.step_control is not None:
+            self.step_control.wait(scenario=self.id, role=role, label=label,
+                                   message=message, kind=kind, receiver=receiver)
+
     def delegate(self, parent_role, child_role, builder, **profile_fields):
+        names = {'coordinator': 'Coordinator', 'procurement': 'Procurement', 'ap': 'AP', 'payments': 'Payments'}
+        from portauth_chain.profiles import PRICE_INCREASE_CAP_PCT, PAYMENT_AMOUNT_CAP, PAYMENT_JOURNALS, PAYMENT_WINDOW
+        notes = {
+            'procurement': f'Preserve the root restrictions and add a {PRICE_INCREASE_CAP_PCT}% price-increase ceiling.',
+            'ap': 'Remove PO amendment and supplier-order submission; bind the exact vendor bill.',
+            'payments': f'Remove bill posting; cap payment at ${PAYMENT_AMOUNT_CAP:,}, journal {", ".join(PAYMENT_JOURNALS)}, and {int(PAYMENT_WINDOW.total_seconds() / 60)} minutes.'}
+        self.wait_step(role='Caldwell / ' + names[parent_role], label='Delegate to ' + names[child_role],
+                       message=notes.get(child_role, 'Create the narrower child credential.') + ' Sign and register the new credential.',
+                       kind='delegation')
         wallet = Wallet(list(self.chain), parent_role, load_private_jwk(parent_role, self.environ))
         now = datetime.now(timezone.utc)
         profile = builder(wallet.parent_claims, now, **profile_fields)
@@ -84,6 +99,11 @@ class Task:
             registrar(list(self.chain))
 
     def perform(self, checkpoint, role, receiver, description):
+        labels = {'amend': 'Amend the purchase order', 'accept': 'Submit the supplier order',
+                  'post': 'Post the vendor bill', 'pay': 'Register the payment',
+                  'pay_repeat': 'Repeat the same payment', 'remit': 'Send the remittance'}
+        self.wait_step(role=role, label=labels[checkpoint], message=description,
+                       kind='action', receiver=receiver)
         logical_action = "pay" if checkpoint == "pay_repeat" else checkpoint
         key = "sim:" + hashlib.sha256(f"{self.binding['namespace']}:{receiver}:{logical_action}".encode()).hexdigest()[:40]
         before = checked_snapshot(self.backend, self.binding)

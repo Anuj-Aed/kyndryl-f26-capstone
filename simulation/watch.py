@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import hmac
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,10 +21,66 @@ def wait_for_interrupt():
         tick.wait(timeout=0.5)
 
 
-def start(directory: Path, port=0):
+def start(directory: Path, port=0, *, step_control=None):
     class Handler(BaseHTTPRequestHandler):
+        def send_bytes(self, status, body, mime='application/json'):
+            self.send_response(status)
+            self.send_header('Content-Type', mime)
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def send_json(self, status, value):
+            self.send_bytes(status, json.dumps(value).encode())
+
+        def control_origin(self):
+            host = self.headers.get('Host', '')
+            allowed = {f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}'}
+            return 'http://' + host if host in allowed else None
+
+        def do_POST(self):
+            # This endpoint can release one waiting step only. It cannot submit
+            # arbitrary actions, modify fixtures, or replay financial requests.
+            if not step_control or self.path != '/control/next':
+                self.send_json(404, {'error': 'not_found'})
+                return
+            origin = self.control_origin()
+            if not origin or self.headers.get('Origin') != origin:
+                self.send_json(403, {'error': 'origin_refused'})
+                return
+            try:
+                self.connection.settimeout(3)
+                if (len(self.headers.get_all('Content-Length', [])) != 1
+                        or self.headers.get('Transfer-Encoding')
+                        or self.headers.get('Content-Type', '').split(';')[0] != 'application/json'):
+                    raise ValueError
+                size = int(self.headers['Content-Length'])
+                if not 0 < size <= 2048:
+                    raise ValueError
+                body = json.loads(self.rfile.read(size))
+                if (not isinstance(body, dict) or set(body) != {'step_id', 'token'}
+                        or not isinstance(body['token'], str) or not isinstance(body['step_id'], str)):
+                    raise ValueError
+            except (ValueError, UnicodeError, RecursionError, TimeoutError):
+                self.send_json(400, {'error': 'invalid_request'})
+                return
+            if not body['token'].isascii() or not hmac.compare_digest(body['token'], step_control.token):
+                self.send_json(403, {'error': 'token_refused'})
+                return
+            status = step_control.approve(body['step_id'])
+            self.send_json(status, {'accepted': status == 200})
+
         def do_GET(self):
             route = urlsplit(self.path).path
+            if route == '/control':
+                if step_control and not self.control_origin():
+                    self.send_json(403, {'error': 'host_refused'})
+                    return
+                self.send_json(200, step_control.snapshot() if step_control else {'mode': 'automatic'})
+                return
             if route == "/":
                 body = Path(__file__).with_name("dashboard.html").read_bytes()
                 mime = "text/html; charset=utf-8"
@@ -37,14 +94,7 @@ def start(directory: Path, port=0):
             else:
                 self.send_error(404)
                 return
-            self.send_response(200)
-            self.send_header("Content-Type", mime)
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self.send_bytes(200, body, mime)
 
         def log_message(self, *_):
             pass

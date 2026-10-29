@@ -27,6 +27,8 @@ DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / ".portauth" / "simulation
 def execute(task):
     coordinator.start(task)
     if task.scenario["credential_case"] == "unknown_issuer":
+        task.wait_step(role="Negative probe", label="Prepare an unknown issuer",
+                       message="Present a consistently signed chain from an untrusted issuer.", kind="fixture")
         from portauth_chain.tokens import decode_unverified
         claims = decode_unverified(task.binding.get("unknown_root", ""))
         normal = decode_unverified(task.binding["root"])
@@ -38,6 +40,8 @@ def execute(task):
         procurement.submit(task)
         return
     if task.scenario["credential_case"] == "tampered":
+        task.wait_step(role="Negative probe", label="Tamper with the credential",
+                       message="Alter the procurement signature before testing both receivers.", kind="fixture")
         parts = task.chain[-1].split(".")
         parts[-1] = ("A" if parts[-1][0] != "A" else "B") + parts[-1][1:]
         task.chain[-1] = ".".join(parts)
@@ -77,15 +81,22 @@ def scenario_request(data, scenario_id, namespace):
             "policy": data.policy}
 
 
-def run(data, selected, directory, backend, events, environ, pace=0):
+def run(data, selected, directory, backend, events, environ, pace=0, step_control=None):
     results, outcomes = [], []
+    def wait_step(scenario, role, label, message, kind):
+        if step_control is not None:
+            step_control.wait(scenario=scenario, role=role, label=label, message=message, kind=kind)
+    wait_step('', 'Preflight', 'Check the services', 'Validate the live services and authorization configuration.', 'preflight')
     events.emit("", "Preflight", "START", "Validate completed WBS capabilities before creating company records")
     metadata = backend.preflight()
     private_json(directory / "manifest.json", {"run_id": directory.name, "fixture_sha256": data.digest,
                  "started_at": datetime.now(timezone.utc).isoformat(), "scenarios": selected,
-                 "services": metadata.get("versions", {}), "audiences": metadata["audiences"]})
+                 "services": metadata.get("versions", {}), "audiences": metadata["audiences"],
+                 "execution_mode": "step_by_step" if step_control is not None else "automatic"})
     events.emit("", "Preflight", "PASS", "Services and bridge ready; no simulated authorization fallback")
     for scenario_id in selected:
+        wait_step(scenario_id, 'Brenner / Sales', 'Review ' + scenario_id,
+                  data.scenarios[scenario_id]['description'] + '. Read the supplier offer.', 'scenario')
         events.emit(scenario_id, "Scenario", "START", data.scenarios[scenario_id]["description"])
         request = scenario_request(data, scenario_id, f"{directory.name}-{scenario_id}")
         scenario, order, quote = request["scenario"], request["order"], dict(request["offer"])
@@ -94,11 +105,13 @@ def run(data, selected, directory, backend, events, environ, pace=0):
         detail = ""
         scenario_rows = []
         try:
+            wait_step(scenario_id, 'Administrative seed', 'Prepare isolated records',
+                      'Create the scenario records, role keys and root credential.', 'setup')
             events.emit(scenario_id, "Administrative seed", "START", "Create isolated draft order/bill, role accounts, offers, and fresh root")
             binding = prepare(backend, request, metadata["audiences"])
             private_json(directory / "private" / f"{scenario_id}.json", binding)
             task = Task(scenario=scenario, order=order, policy=data.policy, proposal=quote, binding=binding,
-                        backend=backend, events=events, environ=environ, pace=pace)
+                        backend=backend, events=events, environ=environ, pace=pace, step_control=step_control)
             initial = checked_snapshot(backend, binding)
             if (any(initial[k] for k in ("order_count", "posted_bill_count", "payment_count", "remittance_count", "payment_decision_count"))
                     or initial["po_unit_price"] != order["original_unit_price"]
@@ -112,6 +125,8 @@ def run(data, selected, directory, backend, events, environ, pace=0):
             events.emit(scenario_id, "Scenario", "ERROR", detail)
         if task is not None:
             try:
+                wait_step(scenario_id, 'Evidence', 'Verify the results',
+                          'Read native decisions, attempts and persisted business state; evaluate this scenario.', 'evidence')
                 events.emit(scenario_id, "Evidence", "START", "Read native decisions/attempts and persisted company state")
                 evidence = backend.export_evidence(task.binding, task.actions)
                 private_json(directory / "evidence" / f"{scenario_id}.json", evidence)
@@ -142,6 +157,7 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--run-id", default=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:8])
     parser.add_argument("--watch", action="store_true", help="serve a live local timeline; keep it open after the run until Ctrl+C")
+    parser.add_argument("--step-by-step", action="store_true", help="wait for browser approval before each scenario, delegation, action and verification step")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--pace", type=float, default=0, help="presentation pause before each action (0–5 seconds)")
     args = parser.parse_args(argv)
@@ -165,13 +181,17 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
         return 2
     events = Events(directory, stream)
     server = None
+    step_control = None
+    if args.step_by_step:
+        from simulation.step_control import StepControl
+        step_control = StepControl(events)
     code = 2
     try:
-        if args.watch:
+        if args.watch or args.step_by_step:
             from simulation.watch import start, wait_for_interrupt
-            server = start(directory, args.port)
+            server = start(directory, args.port, step_control=step_control)
             events.emit("", "Live timeline", "INFO", f"Open http://127.0.0.1:{server.server_port} in a browser")
-        code = run(data, selected, directory, backend or LiveBackend(environ=env), events, env, args.pace)
+        code = run(data, selected, directory, backend or LiveBackend(environ=env), events, env, args.pace, step_control=step_control)
     except KeyboardInterrupt:
         events.emit("", "Run interrupted", "ERROR", "Stopped; inspect native state before retrying any uncertain financial action")
         code = 130
@@ -180,6 +200,8 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
         events.emit("", "Run blocked", "ERROR", detail)
         write_report(directory, [], [{"scenario_id": "PREFLIGHT", "passed": False, "detail": detail}])
     finally:
+        if step_control is not None:
+            step_control.finish(code)
         if server:
             events.emit("", "Live timeline", "INFO", "Timeline remains available; press Ctrl+C to close")
             try:

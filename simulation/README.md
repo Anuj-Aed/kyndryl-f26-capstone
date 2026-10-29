@@ -64,6 +64,23 @@ This engine-level live check does not stand in for the eight live simulation
 scenarios. Those require the Person 1 bridge plus real finance, evidence, and
 vendor helpers; offline service doubles are contract tests only.
 
+### Interactive step-by-step presentations
+
+Add `--step-by-step` to pause before each setup, delegation, protected action
+and evidence check. The browser shows the upcoming stage and a **Run next step**
+button; each click releases one stage. This starts the browser timeline
+implicitly. Existing simulations still run automatically without the flag.
+
+```bash
+python3 -m simulation.run --scenario S01 --step-by-step --port 0
+python3 -m simulation.run --suite demo --step-by-step --port 0
+python3 -m simulation.run --suite full --step-by-step --port 0
+```
+
+PortAuth enforcement and real credential expiration stay active while paused.
+See [interactive demo instructions](../docs/interactive-simulation.md) for the
+step boundaries, permissions, lifecycle and verification.
+
 ### Integrated stack and live acceptance
 
 `.github/workflows/integration.yml` runs the same commands against a clean

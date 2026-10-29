@@ -3,12 +3,19 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Caldwell × Brenner · Live simulation</title>
 <style>
-:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101820;color:#edf3f6}body{max-width:1120px;margin:36px auto;padding:0 24px}h1{font-size:30px;margin:8px 0}p{color:#abc0cd;line-height:1.6}.eyebrow{font-size:12px;letter-spacing:.16em;color:#6edfc2}.companies{display:flex;gap:14px;margin:24px 0}.company{flex:1;border:1px solid #324652;border-radius:12px;padding:18px;background:#15232e}.company span{display:block;color:#abc0cd;margin-top:8px}#connection{font-size:13px}#current{padding:16px;border-left:3px solid #6edfc2;background:#1b2e39;margin-bottom:24px;white-space:pre-wrap}.scenario{margin:28px 0 10px;color:#b6cada}article{display:grid;grid-template-columns:100px 205px 92px 1fr;gap:12px;padding:14px 10px;border-bottom:1px solid #293c49;align-items:start}time,small{color:#9db1be;font-size:12px}strong{font-size:12px;letter-spacing:.04em}.PERMIT,.PASS{color:#6edfc2}.DENY{color:#ffc66c}.FAIL,.ERROR{color:#ff9090}.START{color:#82c6ff}.message{white-space:pre-wrap;overflow-wrap:anywhere}.ids{display:block;margin-top:7px}.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}button{background:#243d4b;color:#edf3f6;border:1px solid #547180;padding:8px 12px;border-radius:7px;cursor:pointer}#empty{padding:24px 0}footer{margin-top:30px;font-size:12px;color:#9db1be}@media(max-width:760px){article{grid-template-columns:80px 1fr}article .message{grid-column:1/-1}.companies{display:block}.company{margin-bottom:12px}}
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101820;color:#edf3f6}body{max-width:1120px;margin:36px auto;padding:0 24px}h1{font-size:30px;margin:8px 0}p{color:#abc0cd;line-height:1.6}.eyebrow{font-size:12px;letter-spacing:.16em;color:#6edfc2}.companies{display:flex;gap:14px;margin:24px 0}.company{flex:1;border:1px solid #324652;border-radius:12px;padding:18px;background:#15232e}.company span{display:block;color:#abc0cd;margin-top:8px}#connection{font-size:13px}#current{padding:16px;border-left:3px solid #6edfc2;background:#1b2e39;margin-bottom:24px;white-space:pre-wrap}.scenario{margin:28px 0 10px;color:#b6cada}article{display:grid;grid-template-columns:100px 205px 92px 1fr;gap:12px;padding:14px 10px;border-bottom:1px solid #293c49;align-items:start}time,small{color:#9db1be;font-size:12px}strong{font-size:12px;letter-spacing:.04em}.PERMIT,.PASS{color:#6edfc2}.DENY{color:#ffc66c}.FAIL,.ERROR{color:#ff9090}.START{color:#82c6ff}.PAUSED{color:#ffc66c}.APPROVED{color:#6edfc2}.message{white-space:pre-wrap;overflow-wrap:anywhere}.ids{display:block;margin-top:7px}.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}button{background:#243d4b;color:#edf3f6;border:1px solid #547180;padding:8px 12px;border-radius:7px;cursor:pointer}#empty{padding:24px 0}footer{margin-top:30px;font-size:12px;color:#9db1be}@media(max-width:760px){article{grid-template-columns:80px 1fr}article .message{grid-column:1/-1}.companies{display:block}.company{margin-bottom:12px}}
+[hidden]{display:none!important}.step-panel{position:sticky;top:12px;z-index:10;background:#182b36;border:1px solid #6edfc2;border-radius:12px;padding:18px;margin:18px 0;box-shadow:0 8px 30px #0008}.step-heading{display:flex;gap:18px;align-items:center;justify-content:space-between}.step-heading h2{font-size:20px;margin:5px 0}#step-message{margin:10px 0}#step-meta{font-size:13px;color:#abc0cd}#step-next{background:#6edfc2;color:#10252b;font-weight:700;min-width:150px}#step-next:disabled{opacity:.5;cursor:default}.step-note{font-size:12px;margin:8px 0 0}button:focus-visible{outline:3px solid #82c6ff;outline-offset:3px}
 </style>
 <div class="eyebrow">PORTAUTH · SCRIPTED COMPANY SIMULATION</div>
 <h1>Caldwell × Brenner</h1>
 <p>Follow the offer, delegation, guarded writes, payment, and independent supplier checks as they happen.</p>
 <div class="companies"><div class="company"><b>Caldwell Business Services</b><span>Buyer · Coordinator → Procurement → AP → Payments</span></div><div class="company"><b>Brenner Office Supply</b><span>Supplier · Sales → Order acceptance → Receivables</span></div></div>
+<section id="step-panel" class="step-panel" hidden aria-label="Step-by-step demo controls">
+  <div class="step-heading"><div><div class="eyebrow">STEP-BY-STEP DEMO</div><h2 id="step-title">Preparing the first step…</h2></div><button id="step-next" disabled>Run next step</button></div>
+  <p id="step-message" aria-live="polite"></p><div id="step-meta"></div>
+  <p class="step-note">Each click allows one step. PortAuth still verifies every protected action. Credential expiration continues while paused.</p>
+  <p id="step-error" role="alert" hidden></p>
+</section>
 <div class="toolbar"><p id="connection" role="status">Connecting to the run…</p><button id="follow">Auto-scroll: on</button><button id="denials">Show denials only: off</button></div>
 <div id="current" role="status">Waiting for the first event.</div>
 <main id="timeline"><p id="empty">The runner will report each action before it starts and after it finishes.</p></main>
@@ -18,6 +25,44 @@ let count=-1,follow=true,denials=false;
 document.querySelector('#follow').onclick=()=>{follow=!follow;document.querySelector('#follow').textContent='Auto-scroll: '+(follow?'on':'off')};
 document.querySelector('#denials').onclick=()=>{denials=!denials;count=-1;document.querySelector('#denials').textContent='Show denials only: '+(denials?'on':'off')};
 const node=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n};
+let control=null,submitting=false;
+function showControl(state){
+  if(control&&Number.isInteger(control.revision)&&Number.isInteger(state.revision)&&state.revision<control.revision)return;
+  control=state;
+  const panel=document.querySelector('#step-panel');
+  panel.hidden=state.mode!=='manual';
+  if(panel.hidden)return;
+  const step=state.step,button=document.querySelector('#step-next');
+  const waiting=state.phase==='waiting';
+  const finished=['complete','failed','stopped'].includes(state.phase);
+  document.querySelector('#step-title').textContent=finished?({'complete':'Run complete','failed':'Run failed','stopped':'Run stopped'}[state.phase]):step?('Step '+step.number+' · '+step.label):'Preparing the first step…';
+  document.querySelector('#step-message').textContent=finished?'Review the timeline and results below.':waiting?step.message:'The approved step is running. The next step will pause automatically.';
+  document.querySelector('#step-meta').textContent=step?[(step.scenario||'Run preparation'),step.role,step.receiver].filter(Boolean).join(' · '):'';
+  button.disabled=!waiting||submitting;
+  button.textContent=finished?'Finished':waiting?'Run next step':'Step running…';
+}
+async function refreshControl(){
+  const response=await fetch('/control',{cache:'no-store'});
+  if(!response.ok)throw Error('Control unavailable');
+  showControl(await response.json());
+}
+document.querySelector('#step-next').onclick=async()=>{
+  if(submitting||!control||control.phase!=='waiting')return;
+  const selected=control;
+  submitting=true;showControl(control);
+  const error=document.querySelector('#step-error');error.hidden=true;
+  try{
+    const response=await fetch('/control/next',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({step_id:selected.step.id,token:selected.token})});
+    if(!response.ok&&response.status!==409)throw Error();
+    await refreshControl();
+  }catch{error.textContent='Could not confirm this step. Check the current status before clicking again.';error.hidden=false}
+  finally{submitting=false;if(control)showControl(control)}
+};
+async function pollControl(){
+  try{await refreshControl()}catch{if(control&&control.mode==='manual'){document.querySelector('#step-next').disabled=true;document.querySelector('#step-message').textContent='Controls disconnected. Waiting to reconnect…'}}
+  setTimeout(pollControl,500);
+}
+pollControl();
 async function poll(){try{const response=await fetch('/events',{cache:'no-store'});if(!response.ok)throw Error();const events=await response.json();document.querySelector('#connection').textContent='Connected · refreshes every 0.5 seconds · '+events.length+' events';if(events.length!==count){count=events.length;const target=document.querySelector('#timeline');target.replaceChildren();let scenario=null;for(const e of events){if(denials&&!['DENY','FAIL','ERROR'].includes(e.status))continue;if(e.scenario!==scenario){scenario=e.scenario;target.append(node('h2',scenario||'Run preparation','scenario'))}const row=node('article','');row.append(node('time',new Date(e.time).toLocaleTimeString()+'\n+'+e.elapsed_seconds+'s'),node('div',e.role),node('strong',e.status,e.status));const message=node('div',e.message,'message');const ids=['decision_id','audit_record_id'].filter(k=>e[k]).map(k=>k+'='+e[k]).join(' · ');if(ids)message.append(node('small',ids,'ids'));row.append(message);target.append(row)}if(events.length){const last=events[events.length-1];document.querySelector('#current').textContent=(last.scenario||'RUN')+' · '+last.role+' · '+last.status+'\n'+last.message;if(follow)window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})}}}catch{document.querySelector('#connection').textContent='Disconnected · showing the last received events; retrying…'}setTimeout(poll,500)}poll();
 </script>
 </html>

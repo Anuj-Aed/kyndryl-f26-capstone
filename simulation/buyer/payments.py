@@ -8,6 +8,8 @@ def register(task):
     task.require_role("payments", bill_bound=True)
     task.require_committed("post")
     if task.scenario["credential_case"] == "expired_payment":
+        task.wait_step(role='Negative probe', label='Expire the payment credential',
+                       message='Prepare an expired leaf for the payment rejection demonstration.', kind='fixture')
         claims = decode_unverified(task.chain[-1])
         now = int(datetime.now(timezone.utc).timestamp())
         claims.update(iat=now - 30, nbf=now - 30, exp=now - 1)
