@@ -1,0 +1,133 @@
+{
+  "timestamp": "2026-10-28T21:52:41.136283+00:00",
+  "scope": "Docker receiver + real isolated PortAuth; single audience only",
+  "limitation": "Single-audience registered credentials; W9.4 delegated/multi-audience acceptance remains partial",
+  "results": [
+    {
+      "case": "valid",
+      "http_status": 200,
+      "status": "PERMIT",
+      "constraint": "",
+      "audit_record_id": "61e28498-eed0-4032-9708-0b673acc9296",
+      "state": {
+        "order_count": 1,
+        "remittance_count": 0,
+        "supplier_total": "5245.00",
+        "remittance_total": "0.00"
+      },
+      "signed_audit_verified": true
+    },
+    {
+      "case": "expired",
+      "http_status": 403,
+      "status": "DENY",
+      "constraint": "credential_expired",
+      "audit_record_id": "4b689cab-1aca-45f8-b44e-c31dd91ddea4",
+      "state": {
+        "order_count": 1,
+        "remittance_count": 0,
+        "supplier_total": "5245.00",
+        "remittance_total": "0.00"
+      },
+      "signed_audit_verified": true
+    },
+    {
+      "case": "tampered_payload",
+      "http_status": 403,
+      "status": "DENY",
+      "constraint": "signature_invalid",
+      "audit_record_id": "80cc034e-95a6-48b9-9799-a58ffc39b814",
+      "state": {
+        "order_count": 1,
+        "remittance_count": 0,
+        "supplier_total": "5245.00",
+        "remittance_total": "0.00"
+      },
+      "signed_audit_verified": true
+    },
+    {
+      "case": "wrong_audience",
+      "http_status": 403,
+      "status": "DENY",
+      "constraint": "audience_mismatch",
+      "audit_record_id": "8696d3d5-7e9a-4626-ad31-ad2db920b887",
+      "state": {
+        "order_count": 1,
+        "remittance_count": 0,
+        "supplier_total": "5245.00",
+        "remittance_total": "0.00"
+      },
+      "signed_audit_verified": true
+    },
+    {
+      "case": "wrong_presenter",
+      "http_status": 403,
+      "status": "DENY",
+      "constraint": "subject_binding_mismatch",
+      "audit_record_id": "f4842d32-8b23-48f1-ba23-6826819f3350",
+      "state": {
+        "order_count": 1,
+        "remittance_count": 0,
+        "supplier_total": "5245.00",
+        "remittance_total": "0.00"
+      },
+      "signed_audit_verified": true
+    },
+    {
+      "case": "insufficient_permission",
+      "http_status": 403,
+      "status": "DENY",
+      "constraint": "permission_denied",
+      "audit_record_id": "00fdee2d-d03e-4301-81a9-4b60b91c7bf9",
+      "state": {
+        "order_count": 1,
+        "remittance_count": 0,
+        "supplier_total": "5245.00",
+        "remittance_total": "0.00"
+      },
+      "signed_audit_verified": true
+    },
+    {
+      "case": "revoked",
+      "http_status": 403,
+      "status": "DENY",
+      "constraint": "credential_revoked",
+      "audit_record_id": "8495ee92-eed0-49a1-8223-4a841891cc70",
+      "state": {
+        "order_count": 1,
+        "remittance_count": 0,
+        "supplier_total": "5245.00",
+        "remittance_total": "0.00"
+      },
+      "signed_audit_verified": true
+    },
+    {
+      "case": "unknown_issuer_reachable_jwks",
+      "http_status": 403,
+      "status": "DENY",
+      "constraint": "untrusted_issuer",
+      "audit_record_id": "",
+      "state": {
+        "order_count": 1,
+        "remittance_count": 0,
+        "supplier_total": "5245.00",
+        "remittance_total": "0.00"
+      },
+      "signed_audit_verified": null
+    },
+    {
+      "case": "remittance_valid",
+      "http_status": 200,
+      "status": "PERMIT",
+      "constraint": "",
+      "audit_record_id": "198ec829-c3a9-4e63-8ae8-5212ca7401d9",
+      "state": {
+        "order_count": 1,
+        "remittance_count": 1,
+        "supplier_total": "5245.00",
+        "remittance_total": "5245.00"
+      },
+      "signed_audit_verified": true
+    }
+  ]
+}
