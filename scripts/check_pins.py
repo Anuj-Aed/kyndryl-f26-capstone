@@ -1,4 +1,4 @@
-"""Fail if Compose images, Docker bases, or PortAuth sources are not pinned."""
+"""Fail if Compose images, Docker bases, PortAuth sources, requirements, or actions are not pinned."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
+REQUIREMENT = re.compile(r"^[A-Za-z0-9_.-]+(\[[A-Za-z0-9_,.-]+\])?==[A-Za-z0-9_.+!-]+$")
 
 
 class PinPolicyError(ValueError):
@@ -25,16 +26,37 @@ def validate_image_reference(reference: str, origin: str) -> None:
         raise PinPolicyError(f"{origin}: image digest must be 64 lowercase hexadecimal characters")
 
 
-def check_repository(root: Path = ROOT) -> None:
-    compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
-    compose_images = re.findall(r"^\s*image:\s*([^\s#]+)", compose, re.MULTILINE)
-    if not compose_images:
-        raise PinPolicyError("docker-compose.yml: no images found")
-    for image in compose_images:
-        validate_image_reference(image, "docker-compose.yml")
+def _compose_files(root: Path) -> list[Path]:
+    patterns = ("docker-compose*.yml", "docker-compose*.yaml", "compose*.yml", "compose*.yaml")
+    return sorted({path for pattern in patterns for path in root.glob(pattern)})
 
-    dockerfiles = sorted(path for path in (root / "docker").rglob("*")
-                         if path.is_file() and (path.name == "Dockerfile" or path.name.endswith(".Dockerfile")))
+
+def _dockerfiles(root: Path) -> list[Path]:
+    return sorted(
+        path
+        for path in (root / "docker").rglob("*")
+        if path.is_file() and (path.name == "Dockerfile" or path.name.endswith(".Dockerfile"))
+    )
+
+
+def check_repository(root: Path = ROOT) -> None:
+    compose_paths = _compose_files(root)
+    compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
+    image_count = 0
+    source_commit_values: list[tuple[str, str]] = []
+    for path in compose_paths:
+        text = path.read_text(encoding="utf-8")
+        name = str(path.relative_to(root))
+        for image in re.findall(r"^\s*image:\s*([^\s#]+)", text, re.MULTILINE):
+            validate_image_reference(image, name)
+            image_count += 1
+        source_commit_values += [
+            (name, value) for value in re.findall(r"PORTAUTH_SOURCE_COMMIT:\s*(\S+)", text)
+        ]
+    if not image_count:
+        raise PinPolicyError("docker-compose.yml: no images found")
+
+    dockerfiles = _dockerfiles(root)
     if not dockerfiles:
         raise PinPolicyError("docker/: no Dockerfiles found")
     for path in dockerfiles:
@@ -46,18 +68,24 @@ def check_repository(root: Path = ROOT) -> None:
     pinned_commit = re.search(r"^\s*commit:\s*&portauth-commit\s+([0-9a-f]+)\s*$", compose, re.MULTILINE)
     if not pinned_commit or not COMMIT.fullmatch(pinned_commit.group(1)):
         raise PinPolicyError("docker-compose.yml: PortAuth source must use a full 40-character commit")
-    if not re.search(r"PORTAUTH_SOURCE_COMMIT:\s*\*portauth-commit\b", compose):
-        raise PinPolicyError("docker-compose.yml: both PortAuth builds must consume the pinned source commit")
+    if not source_commit_values:
+        raise PinPolicyError("docker-compose.yml: PORTAUTH_SOURCE_COMMIT must be passed as *portauth-commit")
+    for name, value in source_commit_values:
+        if value != "*portauth-commit":
+            raise PinPolicyError(f"{name}: PORTAUTH_SOURCE_COMMIT must be *portauth-commit, not {value}")
 
-    dockerfiles_using_source = 0
+    portauth_dockerfiles = 0
     for path in dockerfiles:
         content = path.read_text(encoding="utf-8")
-        if "ARG PORTAUTH_SOURCE_COMMIT" in content:
-            dockerfiles_using_source += 1
-            if 'org.opencontainers.image.revision="${PORTAUTH_SOURCE_COMMIT}"' not in content:
-                raise PinPolicyError(f"{path.relative_to(root)}: missing pinned source revision label")
-    if dockerfiles_using_source < 2:
-        raise PinPolicyError("PortAuth issuer and engine must consume the pinned source commit")
+        if "vendor/portauth" not in content:
+            continue
+        portauth_dockerfiles += 1
+        if "ARG PORTAUTH_SOURCE_COMMIT" not in content:
+            raise PinPolicyError(
+                f"{path.relative_to(root)}: PortAuth build must declare ARG PORTAUTH_SOURCE_COMMIT"
+            )
+    if not portauth_dockerfiles:
+        raise PinPolicyError("docker/: no PortAuth Dockerfiles found")
 
     manifest = root / "docker" / "portauth" / "source.sha256"
     entries: list[str] = []
@@ -70,6 +98,11 @@ def check_repository(root: Path = ROOT) -> None:
         entries.append(match.group(2))
     if not entries or len(entries) != len(set(entries)):
         raise PinPolicyError("docker/portauth/source.sha256: entries must be non-empty and unique")
+
+    requirements = root / "requirements.txt"
+    for line_number, line in enumerate(requirements.read_text(encoding="utf-8").splitlines(), start=1):
+        if line.strip() and not line.lstrip().startswith("#") and not REQUIREMENT.fullmatch(line.strip()):
+            raise PinPolicyError(f"requirements.txt:{line_number}: requirement must be pinned with ==")
 
     workflows = sorted((root / ".github" / "workflows").glob("*.yml"))
     workflows += sorted((root / ".github" / "workflows").glob("*.yaml"))

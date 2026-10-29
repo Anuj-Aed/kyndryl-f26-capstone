@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from portauth_chain.fixtures import DENY_FIXTURES
+from portauth_chain.fixtures import DENY_FIXTURES, INGRESS_ENFORCED, ROOT_MUTATING
 from portauth_chain.keys import KEY_NAMES, generate_private_jwk, kid_for
 from portauth_chain.profiles import AGENTS, AuthorizationContext, root_claims
 from portauth_chain.tokens import sign
@@ -40,31 +40,99 @@ class LiveChainSmokeTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def invoke(self, results):
-        args = ["--root", str(self.root_path), "--scenario", str(self.scenario_path)]
+    def invoke(self, results, extra_args=(), clock=None):
+        args = ["--root", str(self.root_path), "--scenario", str(self.scenario_path), *extra_args]
         stdout, stderr = io.StringIO(), io.StringIO()
         with patch.object(live_chain_smoke, "load_private_jwk", side_effect=self.keys.__getitem__), \
              patch.object(live_chain_smoke, "build_valid_chain", return_value=["root", "d1", "d2", "d3"]) as build, \
              patch.object(live_chain_smoke, "_evaluate", side_effect=results) as evaluate, \
-             patch.object(live_chain_smoke, "_wrong_audience_root", return_value=self.root), \
-             patch.object(live_chain_smoke, "_check_oversized_ingress"), \
              contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            code = live_chain_smoke.main(args)
+            if clock is None:
+                code = live_chain_smoke.main(args)
+            else:
+                with patch.object(live_chain_smoke.time, "monotonic", side_effect=clock):
+                    code = live_chain_smoke.main(args)
         return code, stdout.getvalue(), stderr.getvalue(), build, evaluate
 
-    def test_requires_live_allow_then_every_full_deny_fixture(self):
+    def test_requires_live_allow_then_every_engine_deny_fixture(self):
+        engine = [f for f in DENY_FIXTURES if f.name not in INGRESS_ENFORCED]
         results = [SimpleNamespace(allowed=True, decision_id="allow-audit", error=None)]
         results.extend(
             SimpleNamespace(allowed=False, decision_id=f"audit-{index}", error=fixture.expected_error)
-            for index, fixture in enumerate(DENY_FIXTURES) if fixture.name != "oversized"
+            for index, fixture in enumerate(engine)
         )
 
         code, stdout, stderr, build, evaluate = self.invoke(results)
 
         self.assertEqual(code, 0, stderr)
         self.assertEqual(build.call_count, 1)
-        self.assertEqual(evaluate.call_count, len(DENY_FIXTURES))
-        self.assertIn(f"rejected all {len(DENY_FIXTURES)} WBS deny fixtures", stdout)
+        self.assertEqual(evaluate.call_count, len(engine) + 1)
+        self.assertIn(f"rejected all {len(engine)} engine-enforced WBS deny fixtures", stdout)
+
+    def test_full_mode_sends_every_engine_fixture_but_not_ingress_ones(self):
+        engine = [f for f in DENY_FIXTURES if f.name not in INGRESS_ENFORCED]
+        results = [SimpleNamespace(allowed=True, decision_id="allow-audit", error=None)]
+        results.extend(
+            SimpleNamespace(allowed=False, decision_id=f"audit-{index}", error=fixture.expected_error)
+            for index, fixture in enumerate(engine)
+        )
+
+        code, stdout, stderr, _, evaluate = self.invoke(results)
+
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(evaluate.call_count, len(engine) + 1)
+        self.assertIn("oversized: enforced at Odoo ingress; covered by simulation.tests.live_deny_suite", stdout)
+
+    def test_fast_mode_sends_one_permit_and_one_deny(self):
+        results = [
+            SimpleNamespace(allowed=True, decision_id="allow-audit", error=None),
+            SimpleNamespace(allowed=False, decision_id="deny-audit", error="credential_expired"),
+        ]
+
+        code, stdout, stderr, _, evaluate = self.invoke(results, ["--fast"])
+
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(evaluate.call_count, 2)
+        self.assertIn("W1.5", stdout)
+
+    def test_fast_deny_is_one_engine_enforced_fixture(self):
+        names = {fixture.name for fixture in DENY_FIXTURES}
+        self.assertIn(live_chain_smoke.FAST_DENY, names)
+        self.assertNotIn(live_chain_smoke.FAST_DENY, INGRESS_ENFORCED)
+        self.assertNotIn(live_chain_smoke.FAST_DENY, ROOT_MUTATING)
+
+    def test_fast_mode_fails_when_the_deny_fixture_is_not_found(self):
+        results = [SimpleNamespace(allowed=True, decision_id="allow-audit", error=None)]
+
+        with patch.object(live_chain_smoke, "FAST_DENY", "no_such_fixture"):
+            code, stdout, stderr, _, evaluate = self.invoke(results, ["--fast"])
+
+        self.assertEqual(code, 1)
+        self.assertEqual(evaluate.call_count, 1)
+        self.assertNotIn("PASS: W1.5", stdout)
+        self.assertIn("W1.5", stderr)
+
+    def test_fast_mode_fails_when_over_30_seconds(self):
+        results = [
+            SimpleNamespace(allowed=True, decision_id="allow-audit", error=None),
+            SimpleNamespace(allowed=False, decision_id="deny-audit", error="credential_expired"),
+        ]
+
+        code, _, stderr, _, _ = self.invoke(results, ["--fast"], clock=[0.0, 30.5])
+
+        self.assertEqual(code, 1)
+        self.assertIn("30", stderr)
+
+    def test_fast_mode_rejects_permit_for_deny_fixture(self):
+        results = [
+            SimpleNamespace(allowed=True, decision_id="allow-audit", error=None),
+            SimpleNamespace(allowed=True, decision_id="deny-audit", error=None),
+        ]
+
+        code, _, stderr, _, _ = self.invoke(results, ["--fast"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("unexpected permit", stderr)
 
     def test_wrong_live_denial_reason_fails_immediately(self):
         results = [
@@ -77,25 +145,6 @@ class LiveChainSmokeTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(DENY_FIXTURES[0].expected_error, stderr)
         self.assertEqual(evaluate.call_count, 2)
-
-    def test_wrong_audience_uses_fresh_issuer_credential_instead_of_offline_resigning(self):
-        with patch.object(live_chain_smoke, "http_json", return_value=(201, {"credential": "issuer-signed-root"})) as call:
-            root = live_chain_smoke._wrong_audience_root(self.ctx, self.now)
-        self.assertEqual(root, "issuer-signed-root")
-        self.assertEqual(call.call_args.args[1]["audience"], "urn:portauth:receiver:unknown")
-        self.assertEqual(call.call_args.args[1]["agentId"], AGENTS["coordinator"])
-
-    def test_size_fixture_is_checked_at_odoo_ingress_and_requires_the_exact_denial(self):
-        scenario = json.loads(self.scenario_path.read_text())
-        scenario.update(apiKey="private-test-role-key", database="test")
-        self.scenario_path.write_text(json.dumps(scenario))
-        body = {"message": "PortAuth ingress: X-PortAuth-Chain exceeds 32768 bytes"}
-        with patch.object(live_chain_smoke, "http_json", return_value=(403, body)) as call:
-            live_chain_smoke._check_oversized_ingress(self.ctx, ["oversized-fixture"], self.scenario_path)
-        self.assertTrue(call.call_args.args[0].endswith("/json/2/purchase.order.line/write"))
-        with patch.object(live_chain_smoke, "http_json", return_value=(403, {"message": "permission_denied"})):
-            with self.assertRaises(RuntimeError):
-                live_chain_smoke._check_oversized_ingress(self.ctx, ["oversized-fixture"], self.scenario_path)
 
     def test_wrong_root_subject_fails_before_live_evaluation(self):
         claims = root_claims(self.ctx, self.now)

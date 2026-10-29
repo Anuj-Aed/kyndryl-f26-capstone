@@ -7,9 +7,8 @@ calls. See [DESIGN.md](DESIGN.md) for the approved business design.
 ## Integration status
 
 The workflow, fixtures, clients, timeline, reports, and offline contracts are
-implemented. The six-function `simulation.wbs_bridge` composition is included.
-**Live execution requires completed WBS services and configured provider helpers**
-as described in [PROVIDERS.md](PROVIDERS.md). This checkout still lacks the bill/payment guards, Brenner receiver,
+implemented. **Live execution requires completed WBS services and a seed/evidence
+bridge.** This checkout still lacks the bill/payment guards, Brenner receiver,
 multi-audience issuance, and native decision models/export. The simulation
 does not replace these features or silently select test services.
 
@@ -29,17 +28,19 @@ virtual environment's `.venv\Scripts\python.exe`); module arguments are identica
 # Validate CSVs without contacting services or changing company data.
 python3 -m simulation.validate
 
-# Fast offline smoke: validates simulation fixtures and all WBS deny fixtures.
+# Offline fixture contracts only. This is NOT W1.5: W1.5 is
+# `python3 -m scripts.live_chain_smoke --fast` against the live verifier.
 python3 -m scripts.fast_smoke
 
 # Enforce reproducible container/source/action references.
 python3 -m scripts.check_pins
 
-# After completing the WBS stack and configuring its three provider helpers:
+# After completing the WBS stack and the Person 1-4 integration pieces:
 source .portauth/keys.env
 export PORTAUTH_SIMULATION_BRIDGE=simulation.wbs_bridge
-# Set PORTAUTH_SIMULATION_{FINANCE,EVIDENCE,VENDOR}_PROVIDER to the actual
-# owner-supplied helper modules; see PROVIDERS.md.
+export PORTAUTH_SIMULATION_FINANCE_PROVIDER=simulation.finance_provider
+export PORTAUTH_SIMULATION_EVIDENCE_PROVIDER=<module from Person 3>
+export PORTAUTH_SIMULATION_VENDOR_PROVIDER=<module from Person 4>
 
 # Presentation: four scenarios, live browser timeline, readable pacing.
 python3 -m simulation.run --suite demo --watch --pace 1
@@ -52,7 +53,9 @@ python3 -m simulation.run --scenario S02 --watch --pace 2
 ```
 
 The guarded stack workflow separately exercises the real PortAuth engine with
-one complete four-link allow chain and all 13 WBS deny fixtures:
+one complete four-link allow chain and the 12 engine-enforced WBS deny fixtures
+(`oversized` is enforced at Odoo ingress and is covered by
+`simulation.tests.live_deny_suite`):
 
 ```bash
 source .portauth/keys.env
@@ -62,6 +65,41 @@ python3 -m scripts.live_chain_smoke
 This engine-level live check does not stand in for the eight live simulation
 scenarios. Those require the Person 1 bridge plus real finance, evidence, and
 vendor helpers; offline service doubles are contract tests only.
+
+### Integrated stack and live acceptance
+
+`.github/workflows/integration.yml` runs the same commands. Until the Person 1-4
+branches merge, `python -m scripts.integration_env --check` exits 2 and names
+the missing dependency owner; that is the expected result, not a flake.
+
+The check will also keep exiting 2 after all four branches merge until each provider
+module name is registered: CI also needs `KNOWN_PROVIDERS` in
+`scripts/integration_env.py` extended, or workflow `env:` set, once Persons 3/4
+publish their provider module names.
+
+```bash
+python3 -m scripts.integration_env --check   # exit 2 until Persons 1-4 merge
+bash scripts/setup_integrated_stack.sh       # combined Odoo + guard-demo + Brenner stack
+source .portauth/keys.env
+source .portauth/integration.env             # bridge and provider variables
+
+# W10.1: S01 allow through payment, then verify the run directory.
+python3 -m simulation.run --scenario S01 --run-id ci-allow-local
+python3 -m scripts.verify_live_run .portauth/simulation/ci-allow-local
+
+# W10.2: named live deny suite for all 13 WBS deny fixtures.
+python3 -m simulation.tests.live_deny_suite --run-id ci-deny-local
+python3 -m scripts.verify_live_run .portauth/simulation/ci-deny-local
+
+# Full S01-S08 simulation.
+python3 -m simulation.run --suite full --run-id ci-full-local
+python3 -m scripts.verify_live_run .portauth/simulation/ci-full-local
+```
+
+`verify_live_run` exits 0 on a verified run, 1 on a failed assertion and 2 on a
+preflight or missing-dependency problem. Run directories hold owner-only
+evidence; only `summary.md` and `results.csv` are safe to share (CI uploads
+just those). `scripts.fast_smoke` stays offline and does not satisfy W1.5.
 
 Windows PowerShell setup, after completing the WBS stack and bridge:
 
@@ -78,7 +116,9 @@ Get-Content -LiteralPath .portauth/keys.env | ForEach-Object {
     }
 }
 $env:PORTAUTH_SIMULATION_BRIDGE = "simulation.wbs_bridge"
-# Configure the three owner-supplied provider modules as described in PROVIDERS.md.
+$env:PORTAUTH_SIMULATION_FINANCE_PROVIDER = "simulation.finance_provider"
+$env:PORTAUTH_SIMULATION_EVIDENCE_PROVIDER = "<module from Person 3>"
+$env:PORTAUTH_SIMULATION_VENDOR_PROVIDER = "<module from Person 4>"
 .venv\Scripts\python.exe -m simulation.validate
 .venv\Scripts\python.exe -m simulation.run --suite demo --watch --pace 1
 ```
@@ -195,8 +235,8 @@ existing WBS CI remains responsible for Linux Docker full-stack acceptance
 and benchmarks; this matrix does not claim Windows/macOS live Docker acceptance.
 
 The fast smoke is intentionally offline and bounded to 30 seconds; it does not
-count as live acceptance. The guarded Linux workflow builds the combined
-Compose stack, then checks a real PortAuth four-credential allow and the full
-WBS deny-fixture set before the Odoo guarded-write checks. Full Caldwell/Brenner
+count as live acceptance. The guarded Linux workflow builds the guard-demo
+Compose stack, then checks a real PortAuth four-credential allow and the 12
+engine-enforced WBS deny fixtures before the Odoo guarded-write checks. Full Caldwell/Brenner
 simulation acceptance still requires the completed WBS bridge and native
 evidence/state providers described in [INTEGRATION.md](INTEGRATION.md).

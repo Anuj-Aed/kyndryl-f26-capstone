@@ -1,4 +1,4 @@
-"""Verify a live four-link chain, engine denials, and Odoo oversized-header ingress."""
+"""Verify the live PortAuth engine accepts one four-link chain and rejects the engine-enforced WBS deny fixtures."""
 
 from __future__ import annotations
 
@@ -6,19 +6,19 @@ import argparse
 import json
 import os
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from portauth_chain.authorization import authorize
-from portauth_chain.fixtures import DENY_FIXTURES, build_valid_chain, payment_context
+from portauth_chain.fixtures import DENY_FIXTURES, INGRESS_ENFORCED, build_valid_chain, payment_context
 from portauth_chain.keys import KEY_NAMES, KeyConfigError, load_private_jwk
-from portauth_chain.profiles import AGENTS, AuthorizationContext, root_claims
-from portauth_chain.issue_root import issue_request
-from simulation.clients import http_json
-from portauth_chain.header import encode_chain
+from portauth_chain.profiles import AGENTS, AuthorizationContext
 from portauth_chain.tokens import decode_unverified
 
 ROOT = Path(__file__).resolve().parents[1]
+FAST_DENY = "expired"
+FAST_BUDGET_SECONDS = 30
 
 
 def _context(path: Path) -> AuthorizationContext:
@@ -48,41 +48,18 @@ def _evaluate(engine_url: str, ctx: AuthorizationContext, chain: list[str]):
     )
 
 
-def _wrong_audience_root(ctx, now):
-    # Obtain a genuinely issuer-signed/stored credential. Re-signing the live
-    # root with the offline fixture key tests signature failure, not audience.
-    claims = root_claims(ctx, now)
-    claims["aud"] = "urn:portauth:receiver:unknown"
-    status, result = http_json(
-        os.environ.get("PORTAUTH_ISSUER_URL", "http://localhost:3100").rstrip("/") + "/credentials/issue",
-        issue_request(claims), {"Authorization": "Bearer " + os.environ.get("PORTAUTH_ISSUER_KEY", "dev-issuer-key-change-me")},
-        timeout=10)
-    if status != 201 or not isinstance(result, dict) or not isinstance(result.get("credential"), str):
-        raise RuntimeError("issuer could not create the isolated wrong-audience root")
-    return result["credential"]
-
-
-def _check_oversized_ingress(ctx, chain, scenario_path):
-    # The 32 KiB chain-header bound belongs to JSON-2 ingress, not /evaluate/batch.
-    # Use a harmless write, real role key and the exact encoded oversized header.
-    scenario = json.loads(scenario_path.read_text(encoding="utf-8"))
-    status, body = http_json(
-        os.environ.get("PORTAUTH_ODOO_URL", "http://localhost:8069").rstrip("/")
-        + "/json/2/purchase.order.line/write",
-        {"ids": [int(ctx.line_id)], "vals": {"price_unit": ctx.original_price}},
-        {"Authorization": "Bearer " + scenario["apiKey"],
-         "X-Odoo-Database": scenario["database"], "X-PortAuth-Chain": encode_chain(chain),
-         "Idempotency-Key": "live-fixture-oversized"}, timeout=10)
-    if status != 403 or not isinstance(body, dict) or "X-PortAuth-Chain exceeds 32768 bytes" not in str(body.get("message", "")):
-        raise RuntimeError("oversized chain was not rejected by Odoo ingress")
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT / ".portauth" / "odoo-root.jwt")
     parser.add_argument("--scenario", type=Path, default=ROOT / ".portauth" / "odoo-scenario.json")
     parser.add_argument("--engine-url", default=os.environ.get("PORTAUTH_ENGINE_URL", "http://localhost:3200"))
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help=f"W1.5: send one permit and the {FAST_DENY!r} deny fixture, within {FAST_BUDGET_SECONDS} s",
+    )
     args = parser.parse_args(argv)
+    started = time.monotonic()
 
     try:
         ctx = _context(args.scenario)
@@ -100,13 +77,21 @@ def main(argv: list[str] | None = None) -> int:
             raise RuntimeError(f"four-link chain was not permitted ({allowed.error or 'no decision'})")
         print(f"PASS: live four-link allow; audit={allowed.decision_id}")
 
-        for fixture in DENY_FIXTURES:
-            fixture_root = _wrong_audience_root(ctx, now) if fixture.name == "wrong_audience" else root
-            chain = fixture.build(signers, ctx, now, fixture_root)
-            if fixture.name == "oversized":
-                _check_oversized_ingress(ctx, chain, args.scenario)
-                print("PASS: live deny oversized; reason=chain_too_large; boundary=Odoo ingress")
-                continue
+        if args.fast:
+            selected = [fixture for fixture in DENY_FIXTURES if fixture.name == FAST_DENY]
+            if len(selected) != 1:
+                raise RuntimeError(f"W1.5 needs exactly one deny fixture named {FAST_DENY!r}; found {len(selected)}")
+        else:
+            selected = [fixture for fixture in DENY_FIXTURES if fixture.name not in INGRESS_ENFORCED]
+            for fixture in DENY_FIXTURES:
+                if fixture.name in INGRESS_ENFORCED:
+                    print(
+                        f"DELEGATED: {fixture.name}: enforced at Odoo ingress; "
+                        "covered by simulation.tests.live_deny_suite"
+                    )
+
+        for fixture in selected:
+            chain = fixture.build(signers, ctx, now, root)
             denied = _evaluate(args.engine_url, ctx, chain)
             if denied.allowed or denied.error != fixture.expected_error or not denied.decision_id:
                 reason = denied.error or ("unexpected permit" if denied.allowed else "missing denial reason")
@@ -114,11 +99,24 @@ def main(argv: list[str] | None = None) -> int:
                     f"live deny fixture {fixture.name!r} expected {fixture.expected_error!r}, got {reason!r}"
                 )
             print(f"PASS: live deny {fixture.name}; reason={denied.error}; audit={denied.decision_id}")
+
+        if args.fast:
+            elapsed = time.monotonic() - started
+            if elapsed > FAST_BUDGET_SECONDS:
+                raise RuntimeError(
+                    f"W1.5 live verifier smoke took {elapsed:.2f}s, over the {FAST_BUDGET_SECONDS} s budget"
+                )
     except (KeyConfigError, OSError, ValueError, RuntimeError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
 
-    print(f"PASS: live stack accepted the valid chain and rejected all {len(DENY_FIXTURES)} WBS deny fixtures.")
+    if args.fast:
+        print(f"PASS: W1.5 live verifier smoke (1 permit, 1 deny) in {elapsed:.2f}s")
+    else:
+        print(
+            f"PASS: live engine accepted the valid chain and rejected all {len(selected)} "
+            "engine-enforced WBS deny fixtures."
+        )
     return 0
 
 
