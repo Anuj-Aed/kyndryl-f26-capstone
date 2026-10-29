@@ -165,6 +165,8 @@ than auto-skipped or presented as an offline success.
 
 Simulation CI runs fixture validation, simulation contracts, and the existing
 Python regression suite on Windows, macOS, and Linux with Python 3.10 and 3.12.
+The macOS lane uses `macos-15-intel`: GitHub's `macos-latest` ARM pool failed
+to allocate a runner for this PR, cancelling a job before tests could start.
 Windows file-locking and legacy-console regressions are covered explicitly;
 exact Unix permission assertions run only where those permissions exist. The
 existing WBS CI remains responsible for Linux Docker full-stack acceptance
