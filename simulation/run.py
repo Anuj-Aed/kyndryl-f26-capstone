@@ -61,6 +61,22 @@ def execute(task):
     payments.remit(task)
 
 
+def scenario_request(data, scenario_id, namespace):
+    """The nine-field seed request for one scenario; `offer` is the supplier quote with its journal code."""
+    scenario = dict(data.scenarios[scenario_id])
+    order = dict(data.index("buyer/orders")[scenario["order_template_id"]])
+    offer = dict(data.index("supplier/offers")[scenario["offer_id"]])
+    messages = data.index("supplier/messages", "offer_id")
+    quote = sales.offer_quote(offer, messages[offer["offer_id"]], data.tables["supplier/catalog"],
+                              data.tables["shared/products"], integer(order["quantity"]))
+    quote["journal_code"] = scenario["journal_code"]
+    return {"namespace": namespace, "scenario": scenario,
+            "order": order, "offer": quote, "companies": data.tables["shared/companies"],
+            "products": data.tables["shared/products"], "journals": data.tables["buyer/journals"],
+            "bill": next(dict(b) for b in data.tables["buyer/bills"] if b["order_template_id"] == order["order_template_id"]),
+            "policy": data.policy}
+
+
 def run(data, selected, directory, backend, events, environ, pace=0):
     results, outcomes = [], []
     events.emit("", "Preflight", "START", "Validate completed WBS capabilities before creating company records")
@@ -69,22 +85,11 @@ def run(data, selected, directory, backend, events, environ, pace=0):
                  "started_at": datetime.now(timezone.utc).isoformat(), "scenarios": selected,
                  "services": metadata.get("versions", {}), "audiences": metadata["audiences"]})
     events.emit("", "Preflight", "PASS", "Services and bridge ready; no simulated authorization fallback")
-    orders = data.index("buyer/orders")
-    offers = data.index("supplier/offers")
-    messages = data.index("supplier/messages", "offer_id")
     for scenario_id in selected:
-        scenario = dict(data.scenarios[scenario_id])
-        order, offer = dict(orders[scenario["order_template_id"]]), dict(offers[scenario["offer_id"]])
-        events.emit(scenario_id, "Scenario", "START", scenario["description"])
-        quote = sales.offer_quote(offer, messages[offer["offer_id"]], data.tables["supplier/catalog"],
-                                  data.tables["shared/products"], integer(order["quantity"]))
-        quote["journal_code"] = scenario["journal_code"]
+        events.emit(scenario_id, "Scenario", "START", data.scenarios[scenario_id]["description"])
+        request = scenario_request(data, scenario_id, f"{directory.name}-{scenario_id}")
+        scenario, order, quote = request["scenario"], request["order"], dict(request["offer"])
         events.emit(scenario_id, "Brenner / Sales", "OFFER", quote["message"])
-        request = {"namespace": f"{directory.name}-{scenario_id}", "scenario": scenario,
-                   "order": order, "offer": dict(quote), "companies": data.tables["shared/companies"],
-                   "products": data.tables["shared/products"], "journals": data.tables["buyer/journals"],
-                   "bill": next(dict(b) for b in data.tables["buyer/bills"] if b["order_template_id"] == order["order_template_id"]),
-                   "policy": data.policy}
         task = None
         detail = ""
         scenario_rows = []

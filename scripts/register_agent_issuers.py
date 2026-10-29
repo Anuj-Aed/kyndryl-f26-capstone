@@ -15,7 +15,8 @@ def main():
     host = os.environ.get("PORTAUTH_AGENT_JWKS_URL", "http://agent-jwks:8080").rstrip("/")
     for name, agent_id in AGENTS.items():
         body = json.dumps({"issuerId": agent_id, "trustTier": 1, "trustedForPermissions": list(OPERATIONS),
-                           "label": f"Buyer {name} (development)", "jwksUri": f"{host}/{name}.json"}).encode()
+                           "label": f"Buyer {name} (development)", "jwksUri": f"{host}/{name}.json",
+                           "metadata": {"introspectionUrl": "http://portauth-issuer:3100/credentials/delegations/" + quote(agent_id, safe="") + "/introspect"}}).encode()
         headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
         req = Request(engine + "/admin/issuers/" + quote(agent_id, safe=""), data=body, headers=headers, method="PUT")
         try:

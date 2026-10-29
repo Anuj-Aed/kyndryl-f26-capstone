@@ -104,6 +104,9 @@ class Providers:
                 return {"namespace": request["namespace"], "root": native["root"], "unknown_root": native["unknown_root"],
                         "supplier_offer_ref": request["namespace"] + "-offer"}
 
+            def register_chain(self, chain):
+                return {"registered": True}
+
             def vendor_request(self, action, binding, proposal, chain):
                 owner.calls.append(("vendor", "vendor_request", action, list(chain)))
                 state = owner.service.snapshot(binding)

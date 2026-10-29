@@ -1,10 +1,11 @@
-"""Brenner's two public business endpoints. No administrative mutation routes."""
+"""Brenner business endpoints plus authenticated setup/native evidence access."""
 import argparse
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from brenner.receiver import Receiver
+from brenner import admin_api
 from portauth_chain.header import decode_chain
 
 
@@ -24,10 +25,24 @@ def make_server(receiver, host="127.0.0.1", port=3300):
 
         def do_GET(self):
             self.send_json(200 if self.path == "/health" else 404,
-                           {"status": "ok"} if self.path == "/health" else {"error": "not_found"})
+                           {"status": "ok", "extensionVersion": "1", "capabilities": ["supplier_receiver", "native_evidence", "state_snapshot", "isolated_seed"]}
+                           if self.path == "/health" else {"error": "not_found"})
 
         def do_POST(self):
             self.connection.settimeout(5)
+            if self.path in admin_api.ROUTES:
+                try:
+                    if len(self.headers.get_all("Authorization", [])) != 1 or len(self.headers.get_all("Content-Length", [])) != 1:
+                        raise ValueError
+                    size = int(self.headers["Content-Length"])
+                    if not 0 < size <= 131072 or self.headers.get("Transfer-Encoding"):
+                        raise ValueError
+                    body = json.loads(self.rfile.read(size))
+                except (ValueError, UnicodeError, TimeoutError, RecursionError):
+                    self.send_json(400, {"error": "invalid_request"})
+                    return
+                self.send_json(*admin_api.handle(receiver, self.path, body, self.headers.get("Authorization")))
+                return
             if self.path not in {"/order/accept", "/remittance"}:
                 self.send_json(404, {"error": "not_found"})
                 return
@@ -59,9 +74,14 @@ def main():
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=3300)
     args = parser.parse_args()
+    root_kid = os.environ.get("BRENNER_ROOT_KID")
+    root_file = os.environ.get("BRENNER_ROOT_JWKS_FILE")
+    if root_file:
+        with open(root_file, encoding="utf-8") as stream:
+            root_kid = json.load(stream)["keys"][0]["kid"]
     receiver = Receiver(os.environ.get("BRENNER_STATE_DB", ".portauth/brenner/supplier.db"),
                         engine_url=os.environ.get("BRENNER_ENGINE_URL", "http://localhost:3400"),
-                        root_kid=os.environ.get("BRENNER_ROOT_KID"))
+                        root_kid=root_kid)
     server = make_server(receiver, args.host, args.port)
     try:
         server.serve_forever()

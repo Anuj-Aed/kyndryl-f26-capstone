@@ -293,3 +293,8 @@ class TestEvidenceLifecycle(TransactionCase):
         self.assertTrue(retry.allowed)
         self.assertEqual(verifier.call_count, 2)
         self.assertEqual(self.decision("lost-rollback")["attempts"], ["rolled_back", "committed"])
+
+    def test_unknown_constraint_preserves_engine_category(self):
+        result = AuthorizationResult(False, "unknown-audit", error="constraint_unknown", response={
+            "constraintResults": [{"pass": False, "field": "geo"}]})
+        self.assertEqual(evidence._constraint(result), "constraint_unknown")

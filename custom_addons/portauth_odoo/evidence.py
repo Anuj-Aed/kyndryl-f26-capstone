@@ -174,6 +174,10 @@ def _new_attempt(registry, decision_id: int, outcome: str = "pending", detail: s
 
 
 def _constraint(result) -> str:
+    # Unknown constraint types are verification failures, not a failed value of
+    # the attacker-supplied field name. Preserve the engine diagnostic.
+    if result.error == "constraint_unknown":
+        return result.error
     response = result.response if isinstance(result.response, dict) else {}
     rows = [row for name in ("constraintResults", "statefulConstraintResults")
             for row in (response.get(name) if isinstance(response.get(name), list) else [])]

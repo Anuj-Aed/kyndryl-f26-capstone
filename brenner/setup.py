@@ -28,7 +28,8 @@ def public_snapshot(jwks):
 def trust_entries():
     return [dict(issuerId=BUYER_ISSUER_ID if name == "buyer_issuer" else AGENTS[name],
                  trustTier=1, trustedForPermissions=list(OPERATIONS), label="Brenner approved Caldwell " + name,
-                 jwksUri=f"http://brenner-jwks:8080/{name}.json") for name in SIGNERS]
+                 jwksUri=f"http://brenner-jwks:8080/{name}.json",
+                 metadata={} if name == "buyer_issuer" else {"introspectionUrl": "http://portauth-issuer:3100/credentials/delegations/" + quote(AGENTS[name], safe="") + "/introspect"}) for name in SIGNERS]
 
 
 def main(argv=None):
@@ -37,8 +38,14 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, default=Path(".portauth/brenner/jwks"))
     parser.add_argument("--register", action="store_true", help="replace ONLY Brenner's trust registry on localhost:3400")
     args = parser.parse_args(argv)
+    # The real issuer signs roots; the offline fixture buyer key is unrelated.
+    issuer = os.environ.get("PORTAUTH_ISSUER_URL", "http://localhost:3100").rstrip("/")
+    with urlopen(issuer + "/.well-known/jwks.json", timeout=5) as response:
+        live_root_jwks = json.load(response)
     snapshots = {name: public_snapshot(json.loads((args.source / (name + ".json")).read_text())) for name in SIGNERS}
+    snapshots["buyer_issuer"] = public_snapshot(live_root_jwks)
     args.output.mkdir(parents=True, exist_ok=True)
+    args.output.chmod(0o755)
     for name, jwks in snapshots.items():
         target = args.output / (name + ".json")
         target.write_text(json.dumps(jwks) + "\n", encoding="utf-8")

@@ -25,7 +25,7 @@ VENDOR_FIELDS = {"order_count", "remittance_count", "supplier_total", "remittanc
 PROVIDERS = {
     "finance": ("preflight", "prepare", "snapshot"),
     "evidence": ("preflight", "resolve_action", "snapshot", "export_evidence"),
-    "vendor": ("preflight", "prepare", "vendor_request", "resolve_action", "snapshot", "export_evidence"),
+    "vendor": ("preflight", "prepare", "vendor_request", "resolve_action", "snapshot", "export_evidence", "register_chain"),
 }
 CAPABILITIES = {
     "finance": {"isolated_seed", "bill_guard", "payment_guard", "state_snapshot", "idempotent_payment"},
@@ -149,6 +149,10 @@ class WBSBridge:
             raise IntegrationError("Vendor setup must supply the separate unknown-issuer root")
         return binding
 
+    def register_chain(self, chain):
+        self._ready()
+        return self._call("vendor", "register_chain", chain)
+
     def vendor_request(self, action, binding, proposal, chain):
         self._ready()
         if _receiver(action) != "Brenner":
@@ -257,3 +261,7 @@ def snapshot(binding) -> dict:
 
 def export_evidence(binding, actions) -> dict:
     return _configured().export_evidence(binding, actions)
+
+
+def register_chain(chain):
+    return _configured().register_chain(chain)

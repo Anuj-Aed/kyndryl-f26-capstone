@@ -48,10 +48,17 @@ def issue_root(
     issuer_key: str,
     opener: Callable[..., Any] = request.urlopen,
     timeout: float = 5.0,
+    *, audiences: list[str] | None = None,
 ) -> dict[str, Any]:
+    claims = root_claims(ctx, now)
+    if audiences is not None:
+        if (not isinstance(audiences, list) or not audiences or any(not isinstance(a, str) or not a.strip() for a in audiences)
+                or len(set(audiences)) != len(audiences)):
+            raise ValueError("audiences must be distinct nonempty strings")
+        claims["aud"] = list(audiences)
     http_request = request.Request(
         f"{issuer_url.rstrip('/')}/credentials/issue",
-        data=json.dumps(issue_request(root_claims(ctx, now))).encode("utf-8"),
+        data=json.dumps(issue_request(claims)).encode("utf-8"),
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {issuer_key}"},
         method="POST",
     )

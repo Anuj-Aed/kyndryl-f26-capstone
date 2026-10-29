@@ -38,10 +38,12 @@ CONTEXT_FIELDS = (
 ROOT, D1, D2, D3 = range(4)
 
 
-def chain_claims(ctx: AuthorizationContext, now: datetime, root: Optional[Claims] = None) -> list[Claims]:
+def chain_claims(ctx: AuthorizationContext, now: datetime, root: Optional[Claims] = None, *,
+                 bill_id: Optional[str] = None) -> list[Claims]:
+    """With `bill_id`, d2 (and so d3) binds payment to that one bill; needs Person 2's `d2_claims(..., bill_id=)`."""
     root = root if root is not None else root_claims(ctx, now)
     d1 = d1_claims(root, now)
-    d2 = d2_claims(d1, now)
+    d2 = d2_claims(d1, now) if bill_id is None else d2_claims(d1, now, bill_id=bill_id)
     return [root, d1, d2, d3_claims(d2, now)]
 
 
@@ -54,11 +56,13 @@ def build_valid_chain(
     ctx: AuthorizationContext,
     now: datetime,
     root_token: Optional[str] = None,
+    *,
+    bill_id: Optional[str] = None,
 ) -> list[str]:
     """Root plus d1–d3. Pass `root_token` to delegate from a root the live issuer signed."""
     if root_token is None:
-        return sign_chain(chain_claims(ctx, now), signers)
-    claims = chain_claims(ctx, now, root=decode_unverified(root_token))
+        return sign_chain(chain_claims(ctx, now, bill_id=bill_id), signers)
+    claims = chain_claims(ctx, now, root=decode_unverified(root_token), bill_id=bill_id)
     return [root_token, *sign_chain(claims, signers)[1:]]
 
 
@@ -69,9 +73,10 @@ def payment_context(ctx: AuthorizationContext) -> dict[str, Any]:
     )
 
 
-# Builds a chain from signers, context and time; with a live root token it reuses that
-# root, because PortAuth treats a root its issuer never stored as revoked.
-Builder = Callable[[Signers, AuthorizationContext, datetime, Optional[str]], list[str]]
+# Builds a chain from signers, context, time, optional root token and keyword `bill_id`;
+# with a live root token it reuses that root, because PortAuth treats a root its issuer
+# never stored as revoked.
+Builder = Callable[..., list[str]]
 
 
 @dataclass(frozen=True)
@@ -82,8 +87,9 @@ class DenyFixture:
     build: Builder
 
 
-def _start(ctx: AuthorizationContext, now: datetime, root_token: Optional[str]) -> list[Claims]:
-    return chain_claims(ctx, now, root=decode_unverified(root_token) if root_token else None)
+def _start(ctx: AuthorizationContext, now: datetime, root_token: Optional[str],
+           bill_id: Optional[str] = None) -> list[Claims]:
+    return chain_claims(ctx, now, root=decode_unverified(root_token) if root_token else None, bill_id=bill_id)
 
 
 def _finish(claims: list[Claims], signers: Signers, root_token: Optional[str]) -> list[str]:
@@ -94,8 +100,9 @@ def _finish(claims: list[Claims], signers: Signers, root_token: Optional[str]) -
 
 
 def _mutating(mutate: Callable[[list[Claims], datetime], None]) -> Builder:
-    def build(signers: Signers, ctx: AuthorizationContext, now: datetime, root_token: Optional[str] = None) -> list[str]:
-        claims = _start(ctx, now, root_token)
+    def build(signers: Signers, ctx: AuthorizationContext, now: datetime, root_token: Optional[str] = None, *,
+              bill_id: Optional[str] = None) -> list[str]:
+        claims = _start(ctx, now, root_token, bill_id)
         mutate(claims, now)
         return _finish(claims, signers, root_token)
 
@@ -152,16 +159,18 @@ def _unsupported_constraint(claims: list[Claims], now: datetime) -> None:
     claims[D3]["constraints"].append({"type": "GeoFenceConstraint", "field": "geo"})
 
 
-def _bad_signature(signers: Signers, ctx: AuthorizationContext, now: datetime, root_token: Optional[str] = None) -> list[str]:
-    claims = _start(ctx, now, root_token)
+def _bad_signature(signers: Signers, ctx: AuthorizationContext, now: datetime, root_token: Optional[str] = None, *,
+                   bill_id: Optional[str] = None) -> list[str]:
+    claims = _start(ctx, now, root_token, bill_id)
     tokens = _finish(claims, signers, root_token)
     impostor = dict(signers["procurement"], kid=signers["coordinator"]["kid"])
     tokens[D1] = sign(claims[D1], impostor)
     return tokens
 
 
-def _malformed(signers: Signers, ctx: AuthorizationContext, now: datetime, root_token: Optional[str] = None) -> list[str]:
-    tokens = build_valid_chain(signers, ctx, now, root_token)
+def _malformed(signers: Signers, ctx: AuthorizationContext, now: datetime, root_token: Optional[str] = None, *,
+               bill_id: Optional[str] = None) -> list[str]:
+    tokens = build_valid_chain(signers, ctx, now, root_token, bill_id=bill_id)
     tokens[D2] = "not-a-jwt"
     return tokens
 
@@ -197,6 +206,8 @@ DENY_FIXTURES: tuple[DenyFixture, ...] = (
 # Fixtures that must re-sign the root, so they are only meaningful against a
 # verifier whose root check fails before the revocation check (audience does).
 ROOT_MUTATING = frozenset({"wrong_audience"})
+# Odoo ingress, not the engine, enforces the 32 KiB header limit.
+INGRESS_ENFORCED = frozenset({"oversized"})
 
 
 def write_fixtures(out_dir: Path, signers: Signers, ctx: AuthorizationContext, now: datetime,

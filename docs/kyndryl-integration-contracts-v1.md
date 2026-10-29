@@ -1,7 +1,7 @@
 # Kyndryl capstone integration contracts
 
-**Version:** 1.1 — script based simulation revision\
-**Date:** October 28, 2026\
+**Version:** 1.2 — implemented script integration and registered shared chain\
+**Date:** October 29, 2026\
 **Audience:** The five PR authors and their coding agents\
 **Reference implementation:** PR #9 at `54d4b48cece9407da4b04bfc75ebd78f65526e16`
 
@@ -13,7 +13,7 @@ This revision supersedes version 1.0. In particular, it removes the required `PO
 
 The WBS 3 acceptance text is revised for script handoff. HTTP standing-agent acceptance is deferred, not implemented by these scripts. If a separate sponsor/course criterion still requires `POST /task`, track it explicitly; do not report script calls as HTTP delivery or as process-level agent isolation.
 
-PR #9 is a draft, not a completed live deployment. Its Python roles and offline contracts are present; the production bridge and underlying WBS services are not. Marked **new** interfaces below are contracts to implement, not capabilities to advertise before they work.
+The PR #9 foundation has been extended with the production bridge and underlying WBS services. Marked **new** interfaces below describe the original team assignments. The implemented shared issuance, registration, revocation, and observed-payment contracts are specified in [shared-chain lifecycle](shared-chain-lifecycle.md). See [completion review](cross-company-completion-review.md) for verified outcomes and remaining merge gates.
 
 Use this document for ownership and cross-PR decisions. Use `simulation/INTEGRATION.md` for the exact six bridge functions and existing runtime schemas. Preserve PR #9's wire shapes; if either document must change, update both and the affected contract tests together. Do not silently implement conflicting interpretations.
 

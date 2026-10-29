@@ -1,5 +1,11 @@
 # W9 shared-interface handoff (proposals only; not implemented)
 
+> Historical review/handoff. Its remaining W9.4/Vendor blockers have since been
+> implemented and tested. The current design is [shared-chain lifecycle](shared-chain-lifecycle.md);
+> current acceptance evidence is [completion review](cross-company-completion-review.md).
+> Statements below describe the earlier component-review state.
+
+
 W9 must not change teammate-owned issuance, registration, revocation, Odoo,
 simulation, or client implementations. The Brenner receiver uses the existing
 `portauth_chain.authorization.authorize()` unchanged. This document identifies

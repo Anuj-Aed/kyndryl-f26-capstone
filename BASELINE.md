@@ -9,7 +9,7 @@ Recorded 2026-10-15 against the source, not a running stack.
 | Repository | <https://github.com/kyndryl-open-source/aiagent-portable-authorization> |
 | Commit | `53328ce3a28e958316da378c9d97dbccdb974234` (2026-06-28) |
 | Issuer / engine | Built from source by `portauth-docker-compose.yml`; no published images to pin by digest |
-| Supporting images | `postgres:16-alpine`, `openpolicyagent/opa:1.0.0` (tags, not yet digests — W1.2) |
+| Supporting images | `postgres:16-alpine`, `openpolicyagent/opa:1.0.0`, pinned by `@sha256:` digest in Compose and enforced by `scripts/check_pins.py` (W1.2) |
 
 Check out exactly this commit before running the quickstart:
 

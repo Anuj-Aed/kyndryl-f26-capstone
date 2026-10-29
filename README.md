@@ -3,14 +3,15 @@
 Done:
 - Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
 - W1.3 PortAuth baseline ([`BASELINE.md`](BASELINE.md)).
+- W1.2 enforced in CI (`python -m scripts.check_pins`, covering every workflow).
 - All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 77 tests pass.
 
 Not done:
 - WBS 1.1 (Compose stack): vendor receiver.
-- WBS 1.2 (Pin images and sources): CI check for `latest` tags.
+- WBS 1.5: wired, not yet run. `python -m scripts.live_chain_smoke --fast` in `guard.yml` sends 1 permit and 1 deny to the live verifier (≤30 s); confirm the first workflow run. `scripts.fast_smoke` is offline only and is not W1.5.
 - WBS 1.4 (Seed data): bill, journals, agent users, API keys.
-- WBS 1.5 (Smoke test): not in CI.
-- WBS 2.6 (Deny fixtures): not checked against the real engine.
+- Live acceptance (W3.7, W10.1, W10.2) is wired in `.github/workflows/integration.yml` but is pending the Person 1–4 merges; it fails at the dependency check until then. No live end-to-end completion is claimed.
+- WBS 2.6: the full deny-fixture engine check is wired into the guarded Linux workflow; it has not been run locally.
 
 ## Unit Test
 `test_malformed_constraint_is_rejected_not_raised`
@@ -127,13 +128,24 @@ source .portauth/keys.env
 
 The setup configures a development procurement account and rotates its demo API key. The smoke test edits the seeded RFQ and restores its initial product/price on success. Add `--exercise-outage` to test stopping and restarting the development engine. See [guard design, supported edits, and tests](docs/odoo-po-guard.md).
 
-Bill/payment guards, the canonical finance seed and the Finance provider: [`docs/odoo-finance.md`](docs/odoo-finance.md); policy map: [`docs/odoo-policy-map.md`](docs/odoo-policy-map.md).
+The guarded workflow also runs the live four-link allow and the 12 engine-enforced WBS deny fixtures. The 13th, `oversized`, is enforced at Odoo ingress and is covered by `simulation.tests.live_deny_suite`:
+
+```bash
+source .portauth/keys.env
+.venv/bin/python -m scripts.live_chain_smoke
+```
+
+This checks PortAuth itself, not the full Caldwell/Brenner simulation. Live
+simulation acceptance still requires the separate WBS bridge and native
+evidence/state providers.
 
 ## Progress Check
 
 Done:
 - Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
 - W1.3 baseline ([`BASELINE.md`](BASELINE.md)).
+- W1.2 enforced in CI (`python -m scripts.check_pins`).
+- W1.5 wired, not yet run: `python -m scripts.live_chain_smoke --fast` in `guard.yml`; `scripts.fast_smoke` is offline only and is not W1.5.
 - All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 91 tests pass.
 - WBS 4, ingress in `portauth_odoo` (W4.1–W4.4): the JSON-2 hook is found and written up ([`docs/odoo-json2-hook.md`](docs/odoo-json2-hook.md)); agent writes need valid `X-PortAuth-Chain` and `Idempotency-Key` headers, else 403; protected methods read them with `ingress.current()`; agent group. Odoo tests: `scripts/test_odoo_module.sh`, also run by the smoke test.
 - After pulling this branch, re-run `./scripts/setup_environment.sh` to upgrade the dev database and add the agent group (until then every agent counts as a human).
@@ -141,8 +153,9 @@ Done:
 - Optional guarded-demo setup exports actual PO/line/baseline values and serves agent public keys. A GitHub Actions workflow runs Python, Odoo, and live guard tests after push.
 
 Not done:
-- WBS 1: pin-policy CI check (W1.2), the separate ≤30-second fixture smoke target (W1.5), vendor receiver (W1.1), full bill/journal/4-agent seed (W1.4), teammate README check (W1.6). CI has not run for this local branch yet.
-- The fixed offline fixture default still uses `P00001`; guarded-demo issuance uses the actual Odoo scenario instead. The complete deny-fixture set is still primarily an offline suite.
+- WBS 1: vendor receiver (W1.1), full bill/journal/4-agent seed (W1.4), teammate README check (W1.6).
+- Live integration (W3.7, W9.4, W10.1, W10.2) is implemented and locally verified with both receivers. See [completion review](docs/cross-company-completion-review.md) and confirm hosted checks before merge.
+- Offline fixtures use `P00001`; live issuance binds actual Odoo records. The combined setup, eight live scenarios, all 13 deny fixtures, and two-receiver revocation/outage checks are documented in [simulation setup](simulation/README.md).
 - WBS 3, W5.4, W6.2–W6.4, and WBS 7–12.
 
 ## Tests

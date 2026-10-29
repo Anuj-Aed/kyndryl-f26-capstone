@@ -38,7 +38,9 @@ def evaluate(task, expected, evidence):
                         failures.append("native evidence mismatch: " + field)
                 if action["receiver"] == "Odoo":
                     attempts = record.get("attempts", [])
-                    if not attempts or attempts[-1].get("outcome") != action["outcome"]:
+                    if (not attempts or (attempts[-1].get("outcome") != action["outcome"]
+                            and not (action["outcome"] == "committed" and attempts[-1].get("outcome") == "replayed"
+                                     and any(a.get("outcome") == "committed" for a in attempts[:-1])))):
                         failures.append("missing or inconsistent native attempt outcome")
         rows.append({"scenario_id": task.id, "checkpoint": item["checkpoint"],
                      "expected_status": item["expected_status"], "actual_status": action["status"] if action else "MISSING",

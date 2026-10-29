@@ -21,12 +21,28 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install -r requirements.txt
+      - name: Enforce image and source pins
+        run: .venv/bin/python -m scripts.check_pins
+      - name: Validate Compose stack configuration
+        run: docker compose config --quiet
+      - name: Run bounded offline fixture smoke
+        run: .venv/bin/python -m scripts.fast_smoke
       - name: Set up the pinned development stack
         run: bash scripts/setup_environment.sh
       - name: Python, Odoo, and existing live smoke tests
         run: bash scripts/smoke_test_environment.sh
       - name: Configure the guarded-write scenario
         run: bash scripts/setup_guard_demo.sh
+      - name: W1.5 live verifier smoke (1 permit, 1 deny, ≤30 s)
+        shell: bash
+        run: |
+          source .portauth/keys.env
+          .venv/bin/python -m scripts.live_chain_smoke --fast
+      - name: Engine-level four-link allow and engine-enforced deny fixtures
+        shell: bash
+        run: |
+          source .portauth/keys.env
+          .venv/bin/python -m scripts.live_chain_smoke
       - name: Signed-chain Odoo writes, denials, and verifier outage
         shell: bash
         run: |

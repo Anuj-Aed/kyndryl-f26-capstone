@@ -73,6 +73,9 @@ services:
       ISSUER_ID: http://portauth-issuer:3100
       DEFAULT_TTL_HOURS: 24
       MAX_TTL_HOURS: 720
+      PORTAUTH_DELEGATE_JWKS_DIR: /srv/jwks
+    volumes:
+      - ./.portauth/jwks:/srv/jwks:ro
     ports:
       - "127.0.0.1:3100:3100"
     depends_on:
@@ -97,7 +100,10 @@ services:
       DB_SSL: "false"
       ADMIN_API_KEY: dev-engine-key-change-me
       PORTAUTH_EVALUATOR_ID: http://portauth-engine:3200
+      PORTAUTH_REQUIRED_ROOT_ISSUER: http://portauth-issuer:3100
       PORTAUTH_X509_REVOCATION_POLICY: soft-fail
+      PORTAUTH_TIER1_REVOCATION_FAILURE_MODE: closed
+      PORTAUTH_TIER1_REVOCATION_TIMEOUT_MS: 1000
     ports:
       - "127.0.0.1:3200:3200"
     depends_on:
@@ -175,6 +181,7 @@ services:
       DB_SSL: "false"
       ADMIN_API_KEY: ${BRENNER_ENGINE_ADMIN_KEY:-brenner-admin-dev-only}
       PORTAUTH_EVALUATOR_ID: http://brenner-engine:3200
+      PORTAUTH_REQUIRED_ROOT_ISSUER: http://portauth-issuer:3100
       PORTAUTH_TIER1_REVOCATION_FAILURE_MODE: closed
       PORTAUTH_TIER1_REVOCATION_TIMEOUT_MS: 1000
     depends_on:
@@ -196,9 +203,11 @@ services:
     environment:
       BRENNER_STATE_DB: /state/supplier.db
       BRENNER_ENGINE_URL: http://brenner-engine:3200
-      BRENNER_ROOT_KID: ${BRENNER_ROOT_KID:-http://portauth-issuer:3100/buyer-1}
+      BRENNER_ADMIN_KEY: ${BRENNER_ADMIN_KEY:-brenner-setup-dev-only}
+      BRENNER_ROOT_JWKS_FILE: /srv/jwks/buyer_issuer.json
     volumes:
-      - ./.portauth/brenner/state:/state
+      - brenner-data:/state
+      - ./.portauth/brenner/jwks:/srv/jwks:ro
     ports:
       - "127.0.0.1:3300:3300"
     depends_on:
@@ -215,3 +224,4 @@ volumes:
   odoo-web-data:
   portauth-db-data:
   brenner-db-data:
+  brenner-data:
