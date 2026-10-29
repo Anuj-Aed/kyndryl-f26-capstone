@@ -21,10 +21,10 @@ from urllib.parse import quote
 from simulation.clients import IntegrationError, http_json
 
 ENGINE_VARIABLES = {
-    "Odoo": ("PORTAUTH_ENGINE_URL", "http://localhost:3200"),
-    "Brenner": ("PORTAUTH_BRENNER_ENGINE_URL", "http://localhost:3400"),
+    "Odoo": ("PORTAUTH_ENGINE_URL", "http://127.0.0.1:3200"),
+    "Brenner": ("PORTAUTH_BRENNER_ENGINE_URL", "http://127.0.0.1:3400"),
 }
-ODOO_URL = ("PORTAUTH_ODOO_URL", "http://localhost:8069")
+ODOO_URL = ("PORTAUTH_ODOO_URL", "http://127.0.0.1:8069")
 ADMIN_KEY = "PORTAUTH_FINANCE_ADMIN_KEY"
 EXPECTED_DECISION = {"PERMIT": "allow", "DENY": "deny"}
 UNSIGNED = "Audit record not yet signed"

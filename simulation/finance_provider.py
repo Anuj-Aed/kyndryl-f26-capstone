@@ -33,7 +33,7 @@ def _call(method, body):
     if not key:
         raise IntegrationError(
             "Configure PORTAUTH_FINANCE_ADMIN_KEY; see docs/odoo-finance.md. No company records were created.")
-    url = os.environ.get("PORTAUTH_ODOO_URL", "http://localhost:8069").rstrip("/")
+    url = os.environ.get("PORTAUTH_ODOO_URL", "http://127.0.0.1:8069").rstrip("/")
     database = os.environ.get("PORTAUTH_ODOO_DATABASE", "portauth_test")
     try:
         status, payload = http_json(

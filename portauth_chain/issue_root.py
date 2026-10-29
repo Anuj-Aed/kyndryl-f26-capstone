@@ -15,8 +15,8 @@ from agents.procurement_demo import PortAuthClient, PortAuthError
 from portauth_chain.profiles import AGENTS, DEMO_CONTEXT, AuthorizationContext, request_context, root_claims
 from portauth_chain.po_context import number
 
-DEFAULT_ISSUER_URL = "http://localhost:3100"
-DEFAULT_ENGINE_URL = "http://localhost:3200"
+DEFAULT_ISSUER_URL = "http://127.0.0.1:3100"
+DEFAULT_ENGINE_URL = "http://127.0.0.1:3200"
 DEFAULT_ISSUER_KEY = "dev-issuer-key-change-me"
 DEFAULT_OUT = Path(".portauth/root.jwt")
 # A 4.9 % substitute on the demo line: 10 units at $1,049.

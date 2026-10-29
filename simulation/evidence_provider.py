@@ -9,7 +9,7 @@ def _call(method, body):
     key = os.environ.get("PORTAUTH_FINANCE_ADMIN_KEY", "")
     if not key:
         raise IntegrationError("Configure PORTAUTH_FINANCE_ADMIN_KEY for native evidence reads")
-    url = os.environ.get("PORTAUTH_ODOO_URL", "http://localhost:8069").rstrip("/")
+    url = os.environ.get("PORTAUTH_ODOO_URL", "http://127.0.0.1:8069").rstrip("/")
     database = os.environ.get("PORTAUTH_ODOO_DATABASE", "portauth_test")
     try:
         status, payload = http_json(f"{url}/json/2/portauth.decision/{method}", body,

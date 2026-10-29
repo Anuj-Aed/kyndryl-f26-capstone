@@ -3,7 +3,7 @@
 # operation in the buyer root profile (portauth_chain/profiles.py OPERATIONS).
 set -euo pipefail
 
-ENGINE_URL="${PORTAUTH_ENGINE_URL:-http://localhost:3200}"
+ENGINE_URL="${PORTAUTH_ENGINE_URL:-http://127.0.0.1:3200}"
 ENGINE_KEY="${PORTAUTH_ENGINE_KEY:-dev-engine-key-change-me}"
 ISSUER_ID="http://portauth-issuer:3100"
 ENCODED_ISSUER_ID="http%3A%2F%2Fportauth-issuer%3A3100"

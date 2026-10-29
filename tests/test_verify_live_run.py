@@ -198,8 +198,8 @@ class VerifyLiveRunTests(unittest.TestCase):
 
     def test_default_engine_ports_apply_when_unset(self):
         run = happy_run(self.root)
-        run.services.audits = {("localhost:3200", "a-post"): signed("allow"), ("localhost:3200", "a-pay"): signed("allow"),
-                               ("localhost:3400", "a-remit"): signed("allow")}
+        run.services.audits = {("127.0.0.1:3200", "a-post"): signed("allow"), ("127.0.0.1:3200", "a-pay"): signed("allow"),
+                               ("127.0.0.1:3400", "a-remit"): signed("allow")}
         directory = run.finish()
         env = {"PORTAUTH_ODOO_URL": ENV["PORTAUTH_ODOO_URL"], "PORTAUTH_FINANCE_ADMIN_KEY": ADMIN_KEY}
         self.assertEqual(verify_run(directory, environ=env, opener=run.services, sleeper=lambda s: None), [])

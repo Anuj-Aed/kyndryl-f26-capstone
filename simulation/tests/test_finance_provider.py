@@ -104,7 +104,7 @@ class ProviderTests(unittest.TestCase):
             os.environ.pop("PORTAUTH_ODOO_DATABASE")
             finance_provider.preflight()
         url, _, headers, _ = self.odoo.calls[-1]
-        self.assertEqual(url, "http://localhost:8069/json/2/portauth.finance.scenario/finance_preflight")
+        self.assertEqual(url, "http://127.0.0.1:8069/json/2/portauth.finance.scenario/finance_preflight")
         self.assertEqual(headers["X-Odoo-Database"], "portauth_test")
 
     def test_bill_profile_self_check(self):

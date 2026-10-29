@@ -14,8 +14,8 @@ else
   test_python="python3"
 fi
 
-ISSUER_URL="${PORTAUTH_ISSUER_URL:-http://localhost:3100}"
-ENGINE_URL="${PORTAUTH_ENGINE_URL:-http://localhost:3200}"
+ISSUER_URL="${PORTAUTH_ISSUER_URL:-http://127.0.0.1:3100}"
+ENGINE_URL="${PORTAUTH_ENGINE_URL:-http://127.0.0.1:3200}"
 ISSUER_KEY="${PORTAUTH_ISSUER_KEY:-dev-issuer-key-change-me}"
 ENGINE_KEY="${PORTAUTH_ENGINE_KEY:-dev-engine-key-change-me}"
 CREDENTIAL_FILE="${PORTAUTH_CREDENTIAL_FILE:-.portauth/demo-credential.jwt}"

@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT / ".portauth" / "odoo-root.jwt")
     parser.add_argument("--scenario", type=Path, default=ROOT / ".portauth" / "odoo-scenario.json")
-    parser.add_argument("--engine-url", default=os.environ.get("PORTAUTH_ENGINE_URL", "http://localhost:3200"))
+    parser.add_argument("--engine-url", default=os.environ.get("PORTAUTH_ENGINE_URL", "http://127.0.0.1:3200"))
     parser.add_argument(
         "--fast",
         action="store_true",
@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
                 from portauth_chain.issue_root import issue_request
                 claims = root_claims(ctx, now)
                 claims["aud"] = "urn:portauth:receiver:unknown"
-                status, issued = http_json(os.environ.get("PORTAUTH_ISSUER_URL", "http://localhost:3100") + "/credentials/issue",
+                status, issued = http_json(os.environ.get("PORTAUTH_ISSUER_URL", "http://127.0.0.1:3100") + "/credentials/issue",
                     issue_request(claims), {"Authorization": "Bearer " + os.environ.get("PORTAUTH_ISSUER_KEY", "dev-issuer-key-change-me")})
                 if status != 201:
                     raise RuntimeError("Wrong-audience issuer fixture could not be created")

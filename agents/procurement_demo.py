@@ -16,7 +16,7 @@ from portauth_chain.authorization import authorize
 
 ACTION = "purchase_order:substitute"
 PRESENTER_ID = "agent:procurement-demo-001"
-DEFAULT_ENGINE_URL = "http://localhost:3200"
+DEFAULT_ENGINE_URL = "http://127.0.0.1:3200"
 DEFAULT_CREDENTIAL_FILE = Path(".portauth/demo-credential.jwt")
 
 SAMPLE_ORDER: dict[str, Any] = {

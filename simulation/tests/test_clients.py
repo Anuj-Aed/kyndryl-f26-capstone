@@ -64,7 +64,7 @@ class ClientTests(unittest.TestCase):
         self.responses = [True]
         result = self.client.perform("amend", self.binding, self.proposal, self.chain, "logical-key")
         request = self.requests[0]
-        self.assertEqual(request.full_url, "http://localhost:8069/json/2/purchase.order.line/write")
+        self.assertEqual(request.full_url, "http://127.0.0.1:8069/json/2/purchase.order.line/write")
         self.assertEqual(request.get_header("Authorization"), "Bearer proc-secret")
         self.assertEqual(request.get_header("X-odoo-database"), "demo")
         self.assertEqual(list(decode_chain(request.get_header("X-portauth-chain"))), self.chain)
@@ -138,7 +138,7 @@ class ClientTests(unittest.TestCase):
         self.responses = [{"accepted": True}]
         self.client.perform("accept", self.binding, self.proposal, self.chain, "key")
         request = self.requests[0]
-        self.assertEqual(request.full_url, "http://localhost:3300/order/accept")
+        self.assertEqual(request.full_url, "http://127.0.0.1:3300/order/accept")
         self.assertEqual(json.loads(request.data)["proposal"], self.proposal)
         self.assertIsNone(request.get_header("Authorization"))
 

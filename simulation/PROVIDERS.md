@@ -102,7 +102,7 @@ The bundled Finance implementation is `simulation.finance_provider`; set
 `PORTAUTH_SIMULATION_FINANCE_PROVIDER=simulation.finance_provider`. It calls
 the administrator-only `finance_preflight`, `prepare_scenario` and
 `scenario_state` methods of Odoo's `portauth.finance.scenario` model over
-JSON-2, with `PORTAUTH_ODOO_URL` (default `http://localhost:8069`),
+JSON-2, with `PORTAUTH_ODOO_URL` (default `http://127.0.0.1:8069`),
 `PORTAUTH_ODOO_DATABASE` (default `portauth_test`) and
 `PORTAUTH_FINANCE_ADMIN_KEY` (required: the `setup_key` printed by
 `scripts/seed_canonical.py`; never a runtime role key). Its preflight first

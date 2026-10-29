@@ -95,8 +95,8 @@ class LiveBackend:
         self.env = os.environ if environ is None else environ
         self.bridge = bridge
         self.opener = opener
-        self.odoo = self.env.get("PORTAUTH_ODOO_URL", "http://localhost:8069").rstrip("/")
-        self.vendor = self.env.get("PORTAUTH_BRENNER_URL", "http://localhost:3300").rstrip("/")
+        self.odoo = self.env.get("PORTAUTH_ODOO_URL", "http://127.0.0.1:8069").rstrip("/")
+        self.vendor = self.env.get("PORTAUTH_BRENNER_URL", "http://127.0.0.1:3300").rstrip("/")
         self.wizards = {}
         self.wizard_inputs = {}
 

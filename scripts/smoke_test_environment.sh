@@ -27,15 +27,15 @@ for service in "${SERVICES[@]}"; do
 done
 echo "PASS: all six Compose services are running and healthy."
 
-curl --fail --silent --show-error http://localhost:8069/web/health >/dev/null
-curl --fail --silent --show-error http://localhost:3100/health >/dev/null
-curl --fail --silent --show-error http://localhost:3200/health >/dev/null
-curl --fail --silent --show-error http://localhost:8181/health >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:8069/web/health >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:3100/health >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:3200/health >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:8181/health >/dev/null
 echo "PASS: Odoo, issuer, engine, and OPA health endpoints responded."
 
 opa_result="$(
   curl --fail --silent --show-error \
-    -X POST http://localhost:8181/v1/data/portauth/reference/allow \
+    -X POST http://127.0.0.1:8181/v1/data/portauth/reference/allow \
     -H "Content-Type: application/json" \
     -d '{
       "input": {

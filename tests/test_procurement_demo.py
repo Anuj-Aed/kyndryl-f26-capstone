@@ -77,7 +77,7 @@ class ProcurementDemoTests(unittest.TestCase):
             }
         ).encode()
         urlopen.side_effect = error.HTTPError(
-            "http://localhost:3200/evaluate", 422, "Unprocessable Entity", {}, io.BytesIO(body)
+            "http://127.0.0.1:3200/evaluate", 422, "Unprocessable Entity", {}, io.BytesIO(body)
         )
         client = PortAuthClient()
 

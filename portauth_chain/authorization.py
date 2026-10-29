@@ -29,7 +29,7 @@ class AuthorizationResult:
 def authorize(
     *, credentials: str | list[str] | tuple[str, ...], presenter_id: str,
     operation: str, resource: str, context: dict[str, Any] | None = None,
-    idempotency_key: str | None = None, engine_url: str = "http://localhost:3200",
+    idempotency_key: str | None = None, engine_url: str = "http://127.0.0.1:3200",
     timeout: float = 5.0, opener: Callable[..., Any] | None = None,
 ) -> AuthorizationResult:
     """Build an evaluation request and return a fail-closed authorization result.

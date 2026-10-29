@@ -46,13 +46,13 @@ def compose(*args):
 
 def registry(path, body, *, authenticated=True):
     headers = {'Authorization': 'Bearer ' + os.environ.get('PORTAUTH_ISSUER_KEY', 'dev-issuer-key-change-me')} if authenticated else {}
-    return http_json(os.environ.get('PORTAUTH_ISSUER_URL', 'http://localhost:3100') + path, body, headers)
+    return http_json(os.environ.get('PORTAUTH_ISSUER_URL', 'http://127.0.0.1:3100') + path, body, headers)
 
 
 def engines():
-    return [('Odoo', os.environ.get('PORTAUTH_ENGINE_URL', 'http://localhost:3200'),
+    return [('Odoo', os.environ.get('PORTAUTH_ENGINE_URL', 'http://127.0.0.1:3200'),
              os.environ.get('PORTAUTH_ENGINE_KEY', 'dev-engine-key-change-me')),
-            ('Brenner', os.environ.get('PORTAUTH_BRENNER_ENGINE_URL', 'http://localhost:3400'),
+            ('Brenner', os.environ.get('PORTAUTH_BRENNER_ENGINE_URL', 'http://127.0.0.1:3400'),
              os.environ.get('BRENNER_ENGINE_ADMIN_KEY', 'brenner-admin-dev-only'))]
 
 
@@ -67,7 +67,7 @@ def set_metadata(url, key, metadata):
 def wait_issuer():
     for _ in range(30):
         try:
-            status, _ = http_json(os.environ.get('PORTAUTH_ISSUER_URL', 'http://localhost:3100') + '/health', timeout=2)
+            status, _ = http_json(os.environ.get('PORTAUTH_ISSUER_URL', 'http://127.0.0.1:3100') + '/health', timeout=2)
             if status == 200:
                 return
         except IntegrationError:

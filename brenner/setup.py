@@ -36,10 +36,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True, help="reviewed public-only JWKS directory")
     parser.add_argument("--output", type=Path, default=Path(".portauth/brenner/jwks"))
-    parser.add_argument("--register", action="store_true", help="replace ONLY Brenner's trust registry on localhost:3400")
+    parser.add_argument("--register", action="store_true", help="replace ONLY Brenner's trust registry on 127.0.0.1:3400")
     args = parser.parse_args(argv)
     # The real issuer signs roots; the offline fixture buyer key is unrelated.
-    issuer = os.environ.get("PORTAUTH_ISSUER_URL", "http://localhost:3100").rstrip("/")
+    issuer = os.environ.get("PORTAUTH_ISSUER_URL", "http://127.0.0.1:3100").rstrip("/")
     with urlopen(issuer + "/.well-known/jwks.json", timeout=5) as response:
         live_root_jwks = json.load(response)
     snapshots = {name: public_snapshot(json.loads((args.source / (name + ".json")).read_text())) for name in SIGNERS}

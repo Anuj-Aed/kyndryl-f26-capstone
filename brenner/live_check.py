@@ -54,9 +54,9 @@ def main(argv=None):
     parser.add_argument("--configure-root-from-issuer", action="store_true", required=True,
                         help="explicitly pin current local Caldwell issuer key in Brenner's registry")
     parser.add_argument("--output", type=Path, default=Path(".portauth/brenner/live-results.json"))
-    parser.add_argument("--deployed", action="store_true", help="exercise the running Docker receiver on localhost:3300")
+    parser.add_argument("--deployed", action="store_true", help="exercise the running Docker receiver on 127.0.0.1:3300")
     args = parser.parse_args(argv)
-    issuer, engine = "http://localhost:3100", "http://127.0.0.1:3400"
+    issuer, engine = "http://127.0.0.1:3100", "http://127.0.0.1:3400"
     issuer_auth = {"Authorization": "Bearer " + os.environ.get("PORTAUTH_ISSUER_KEY", "dev-issuer-key-change-me")}
     engine_auth = {"Authorization": "Bearer " + os.environ.get("BRENNER_ENGINE_ADMIN_KEY", "brenner-admin-dev-only")}
     audience = "http://brenner-engine:3200"

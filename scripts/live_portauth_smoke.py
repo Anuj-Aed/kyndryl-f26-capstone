@@ -17,7 +17,7 @@ CREDENTIAL_PATH = Path(
 )
 if not CREDENTIAL_PATH.is_absolute():
     CREDENTIAL_PATH = ROOT / CREDENTIAL_PATH
-ENGINE_URL = f"{os.environ.get('PORTAUTH_ENGINE_URL', 'http://localhost:3200').rstrip('/')}/evaluate"
+ENGINE_URL = f"{os.environ.get('PORTAUTH_ENGINE_URL', 'http://127.0.0.1:3200').rstrip('/')}/evaluate"
 
 
 def run_cli(description: str, price: int, expected_exit: int) -> dict:

@@ -26,12 +26,14 @@ PROVIDER_OWNERS = {"finance": "Person 2", "evidence": "Person 3", "vendor": "Per
 BRENNER_SERVICES = ("brenner", "brenner-engine", "brenner-db", "brenner-jwks")
 DEFAULT_OUTPUT = Path(".portauth") / "integration.env"
 AGENTS_FILE = Path(".portauth") / "odoo-agents.json"
+# Compose publishes ports on 127.0.0.1 only. "localhost" tries ::1 first, which
+# Windows retries for ~2 s per connection before falling back to IPv4.
 DEFAULTS = {
-    "PORTAUTH_ODOO_URL": "http://localhost:8069",
-    "PORTAUTH_BRENNER_URL": "http://localhost:3300",
+    "PORTAUTH_ODOO_URL": "http://127.0.0.1:8069",
+    "PORTAUTH_BRENNER_URL": "http://127.0.0.1:3300",
     "PORTAUTH_ODOO_DATABASE": "portauth_test",
-    "PORTAUTH_ENGINE_URL": "http://localhost:3200",
-    "PORTAUTH_BRENNER_ENGINE_URL": "http://localhost:3400",
+    "PORTAUTH_ENGINE_URL": "http://127.0.0.1:3200",
+    "PORTAUTH_BRENNER_ENGINE_URL": "http://127.0.0.1:3400",
 }
 SAFE_VALUE = re.compile(r"[A-Za-z0-9_.:/=+-]+")
 MODULE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")

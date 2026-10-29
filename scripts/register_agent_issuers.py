@@ -10,7 +10,7 @@ from portauth_chain.profiles import AGENTS, OPERATIONS
 
 
 def main():
-    engine = os.environ.get("PORTAUTH_ENGINE_URL", "http://localhost:3200").rstrip("/")
+    engine = os.environ.get("PORTAUTH_ENGINE_URL", "http://127.0.0.1:3200").rstrip("/")
     key = os.environ.get("PORTAUTH_ENGINE_KEY", "dev-engine-key-change-me")
     host = os.environ.get("PORTAUTH_AGENT_JWKS_URL", "http://agent-jwks:8080").rstrip("/")
     for name, agent_id in AGENTS.items():

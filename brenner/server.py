@@ -80,7 +80,7 @@ def main():
         with open(root_file, encoding="utf-8") as stream:
             root_kid = json.load(stream)["keys"][0]["kid"]
     receiver = Receiver(os.environ.get("BRENNER_STATE_DB", ".portauth/brenner/supplier.db"),
-                        engine_url=os.environ.get("BRENNER_ENGINE_URL", "http://localhost:3400"),
+                        engine_url=os.environ.get("BRENNER_ENGINE_URL", "http://127.0.0.1:3400"),
                         root_kid=root_kid)
     server = make_server(receiver, args.host, args.port)
     try:

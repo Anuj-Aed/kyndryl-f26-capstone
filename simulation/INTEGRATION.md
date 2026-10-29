@@ -166,8 +166,8 @@ Repeated payment needs one decision ID/key and one actual payment.
 
 ## Configuration and acceptance
 
-`PORTAUTH_ODOO_URL` defaults to `http://localhost:8069`;
-`PORTAUTH_BRENNER_URL` defaults to `http://localhost:3300`. Override for the
+`PORTAUTH_ODOO_URL` defaults to `http://127.0.0.1:8069`;
+`PORTAUTH_BRENNER_URL` defaults to `http://127.0.0.1:3300`. Override for the
 completed stack. Transport URLs and signed evaluator audience IDs are distinct.
 
 Once the bridge is wired, run `python3 -m simulation.tests.test_live_simulation`.

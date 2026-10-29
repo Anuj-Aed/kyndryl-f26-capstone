@@ -17,7 +17,7 @@ class RegistrationError(RuntimeError):
 def register_chain(credentials, *, environ=None, allow_invalid=False):
     env = os.environ if environ is None else environ
     key = env.get('PORTAUTH_ISSUER_KEY', 'dev-issuer-key-change-me')
-    url = env.get('PORTAUTH_ISSUER_URL', 'http://localhost:3100').rstrip('/')
+    url = env.get('PORTAUTH_ISSUER_URL', 'http://127.0.0.1:3100').rstrip('/')
     request = Request(url + '/credentials/delegations/register',
                       data=json.dumps({'credentials': list(credentials)}).encode(),
                       headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, method='POST')

@@ -16,9 +16,9 @@ CAPABILITIES = ['isolated_seed', 'multi_audience_root', 'supplier_receiver', 'na
 
 
 def _call(path, body=None, *, service='receiver', admin=True):
-    names = {'receiver': ('PORTAUTH_BRENNER_URL', 'http://localhost:3300'),
-             'engine': ('PORTAUTH_BRENNER_ENGINE_URL', 'http://localhost:3400'),
-             'issuer': ('PORTAUTH_ISSUER_URL', 'http://localhost:3100')}
+    names = {'receiver': ('PORTAUTH_BRENNER_URL', 'http://127.0.0.1:3300'),
+             'engine': ('PORTAUTH_BRENNER_ENGINE_URL', 'http://127.0.0.1:3400'),
+             'issuer': ('PORTAUTH_ISSUER_URL', 'http://127.0.0.1:3100')}
     variable, default = names[service]
     headers = {}
     if admin:
@@ -65,7 +65,7 @@ def prepare(request, buyer_binding, audiences):
     order, offer = request['order'], request['offer']
     ctx = AuthorizationContext(buyer_binding['po_ref'], str(buyer_binding['line_id']),
                                float(order['original_unit_price']), order['currency'])
-    root = issue_root(ctx, datetime.now(timezone.utc), os.environ.get('PORTAUTH_ISSUER_URL', 'http://localhost:3100'),
+    root = issue_root(ctx, datetime.now(timezone.utc), os.environ.get('PORTAUTH_ISSUER_URL', 'http://127.0.0.1:3100'),
                       os.environ.get('PORTAUTH_ISSUER_KEY', 'dev-issuer-key-change-me'), audiences=audiences)['credential']
     seed = {'namespace': request['namespace'], 'po_ref': buyer_binding['po_ref'],
             'line_id': str(buyer_binding['line_id']), 'offer_id': offer['offer_id'],

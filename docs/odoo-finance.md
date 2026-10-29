@@ -209,7 +209,7 @@ exact-bill profile, then calls the three scenario methods over JSON-2.
 
 ```bash
 export PORTAUTH_SIMULATION_FINANCE_PROVIDER=simulation.finance_provider
-export PORTAUTH_ODOO_URL=http://localhost:8069          # default
+export PORTAUTH_ODOO_URL=http://127.0.0.1:8069          # default
 export PORTAUTH_ODOO_DATABASE=portauth_test             # default
 export PORTAUTH_FINANCE_ADMIN_KEY="$(python -c "import json;print(json.load(open('.portauth/odoo-agents.json'))['setup_key'])")"
 ```

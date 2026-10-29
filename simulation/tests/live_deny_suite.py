@@ -166,7 +166,7 @@ def _deny(context: LiveDenyContext, fixture: DenyFixture, ingress: bool, row: di
         from simulation.clients import http_json
         claims = root_claims(context.ctx, now)
         claims["aud"] = "urn:portauth:receiver:unknown"
-        root_status, issued = http_json(os.environ.get("PORTAUTH_ISSUER_URL", "http://localhost:3100") + "/credentials/issue",
+        root_status, issued = http_json(os.environ.get("PORTAUTH_ISSUER_URL", "http://127.0.0.1:3100") + "/credentials/issue",
             issue_request(claims), {"Authorization": "Bearer " + os.environ.get("PORTAUTH_ISSUER_KEY", "dev-issuer-key-change-me")})
         if root_status != 201:
             raise IntegrationError("Wrong-audience issuer fixture could not be created")
