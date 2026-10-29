@@ -53,7 +53,9 @@ python3 -m simulation.run --scenario S02 --watch --pace 2
 ```
 
 The guarded stack workflow separately exercises the real PortAuth engine with
-one complete four-link allow chain and all 13 WBS deny fixtures:
+one complete four-link allow chain and the 12 engine-enforced WBS deny fixtures
+(`oversized` is enforced at Odoo ingress and is covered by
+`simulation.tests.live_deny_suite`):
 
 ```bash
 source .portauth/keys.env
@@ -69,6 +71,11 @@ vendor helpers; offline service doubles are contract tests only.
 `.github/workflows/integration.yml` runs the same commands. Until the Person 1-4
 branches merge, `python -m scripts.integration_env --check` exits 2 and names
 the missing dependency owner; that is the expected result, not a flake.
+
+The check will also keep exiting 2 after all four branches merge until each provider
+module name is registered: CI also needs `KNOWN_PROVIDERS` in
+`scripts/integration_env.py` extended, or workflow `env:` set, once Persons 3/4
+publish their provider module names.
 
 ```bash
 python3 -m scripts.integration_env --check   # exit 2 until Persons 1-4 merge
@@ -228,8 +235,8 @@ existing WBS CI remains responsible for Linux Docker full-stack acceptance
 and benchmarks; this matrix does not claim Windows/macOS live Docker acceptance.
 
 The fast smoke is intentionally offline and bounded to 30 seconds; it does not
-count as live acceptance. The guarded Linux workflow builds the combined
-Compose stack, then checks a real PortAuth four-credential allow and the full
-WBS deny-fixture set before the Odoo guarded-write checks. Full Caldwell/Brenner
+count as live acceptance. The guarded Linux workflow builds the guard-demo
+Compose stack, then checks a real PortAuth four-credential allow and the 12
+engine-enforced WBS deny fixtures before the Odoo guarded-write checks. Full Caldwell/Brenner
 simulation acceptance still requires the completed WBS bridge and native
 evidence/state providers described in [INTEGRATION.md](INTEGRATION.md).

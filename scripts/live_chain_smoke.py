@@ -1,4 +1,4 @@
-"""Verify the live PortAuth engine accepts one four-link chain and all WBS deny fixtures."""
+"""Verify the live PortAuth engine accepts one four-link chain and rejects the engine-enforced WBS deny fixtures."""
 
 from __future__ import annotations
 
@@ -79,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.fast:
             selected = [fixture for fixture in DENY_FIXTURES if fixture.name == FAST_DENY]
+            if len(selected) != 1:
+                raise RuntimeError(f"W1.5 needs exactly one deny fixture named {FAST_DENY!r}; found {len(selected)}")
         else:
             selected = [fixture for fixture in DENY_FIXTURES if fixture.name not in INGRESS_ENFORCED]
             for fixture in DENY_FIXTURES:

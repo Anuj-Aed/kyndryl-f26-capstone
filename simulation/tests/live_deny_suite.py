@@ -40,6 +40,9 @@ EVIDENCE_PROVIDER = "PORTAUTH_SIMULATION_EVIDENCE_PROVIDER"
 INGRESS_PREFIX = "PortAuth ingress:"
 # Ingress refuses before any guard or engine runs, so there is no PortAuth verdict to report.
 INGRESS_STATUS, INGRESS_REASON = "REFUSED", "ingress_refused"
+# PROVIDERS.md: `{}` and these outcomes mean "not resolved yet", which the decision-count delta settles.
+NON_FINAL_OUTCOMES = frozenset({"pending", "in_progress", "unknown"})
+EXPORT_MATCH_FIELDS = ("status", "decision_id", "audit_record_id", "outcome")
 BUSINESS_FIELDS = SNAPSHOT_FIELDS - {"payment_decision_count"}
 FIXTURES = {fixture.name: fixture for fixture in DENY_FIXTURES}
 
@@ -131,7 +134,10 @@ def submit_fixture(context: LiveDenyContext, fixture: DenyFixture) -> None:
     except BaseException as exc:
         row["failure"] = _safe(exc, "fixture could not be checked")
         context.events.emit(SCENARIO, ROLE, "FAIL", f"{fixture.name}: {row['failure']}", checkpoint="pay", receiver=RECEIVER)
-        raise
+        if isinstance(exc, (AssertionError, IntegrationError)):
+            raise
+        # Provider exception text can carry responses or credentials, and unittest prints whatever is raised.
+        raise IntegrationError(row["failure"]) from None
     finally:
         context.rows.append(row)
 
@@ -157,7 +163,7 @@ def _deny(context: LiveDenyContext, fixture: DenyFixture, ingress: bool, row: di
                                                                 "active_ids": [binding["bill_id"]]}},
                                fixture.build(context.signers, context.ctx, now, binding["root"], bill_id=bill), key)
     if status in (200, 201):
-        row["actual_status"] = "PERMIT"
+        row["actual_status"] = f"HTTP_{status}"
         raise AssertionError(f"{name}: unexpected permit")
     if status != 403:
         row["actual_status"] = "ERROR"
@@ -171,7 +177,8 @@ def _deny(context: LiveDenyContext, fixture: DenyFixture, ingress: bool, row: di
         record = context.evidence.resolve_action("pay", binding, key, 403, body)
         if not isinstance(record, dict):
             raise IntegrationError(f"{name}: evidence provider returned an invalid record")
-        if record:
+        # An unresolved record is not a decision; the unchanged payment_decision_count below is the proof of absence.
+        if record and record.get("outcome") not in NON_FINAL_OUTCOMES:
             raise AssertionError(f"{name}: a native decision exists behind the ingress refusal")
         action.update(status=INGRESS_STATUS, constraint=INGRESS_REASON, decision_id="", audit_record_id="", outcome="")
         context.actions.append(action)
@@ -213,6 +220,23 @@ def _deny(context: LiveDenyContext, fixture: DenyFixture, ingress: bool, row: di
                         audit_record_id=row["audit_record_id"])
 
 
+def _require_export_matches(evidence: Any, engine_rows: list[dict]) -> None:
+    """The exported native records must carry what submit_fixture resolved for each engine denial."""
+    exported = {}
+    decisions = evidence.get("decisions") if isinstance(evidence, dict) else None
+    for item in decisions if isinstance(decisions, list) else []:
+        if isinstance(item, dict):
+            exported[(item.get("receiver"), item.get("idempotency_key"))] = item
+    mismatched = []
+    for action in engine_rows:
+        item = exported.get((action["receiver"], action["idempotency_key"]))
+        fields = [field for field in EXPORT_MATCH_FIELDS if item is None or item.get(field) != action[field]]
+        if fields:
+            mismatched.append(f"{action['fixture']} ({'missing record' if item is None else ', '.join(fields)})")
+    if mismatched:
+        raise IntegrationError("exported evidence does not match the resolved decision: " + "; ".join(mismatched))
+
+
 class LiveDenyFixtureTests(unittest.TestCase):
     """One named live test per WBS deny fixture; run through main(), which sets `context`."""
 
@@ -234,6 +258,7 @@ class LiveDenyFixtureTests(unittest.TestCase):
             engine_rows = [a for a in context.actions if a["fixture"] not in INGRESS_ENFORCED]
             evidence = context.backend.export_evidence(context.binding, context.task.actions + engine_rows)
             private_json(context.directory / "evidence" / f"{SCENARIO}.json", evidence)
+            _require_export_matches(evidence, engine_rows)
         except Exception as exc:
             detail, export_failed = _safe(exc, "native evidence could not be exported"), True
         denied = {row["checkpoint"] for row in context.rows if row["passed"]}

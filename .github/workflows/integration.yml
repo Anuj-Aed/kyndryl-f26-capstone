@@ -22,7 +22,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install -r requirements.txt
-      - name: Dependency check (fails until Persons 1–4 merge)
+      - name: Dependency check (fails until Persons 1–4 merge and provider names are registered)
         run: .venv/bin/python -m scripts.integration_env --check
       - name: Combined stack
         run: bash scripts/setup_integrated_stack.sh
@@ -31,6 +31,7 @@ jobs:
         run: |
           source .portauth/keys.env
           source .portauth/integration.env
+          echo "::add-mask::$PORTAUTH_FINANCE_ADMIN_KEY"
           .venv/bin/python -m simulation.run --scenario S01 --run-id ci-allow-${{ github.run_id }}
           .venv/bin/python -m scripts.verify_live_run .portauth/simulation/ci-allow-${{ github.run_id }}
       - name: W10.2 live deny suite
@@ -38,6 +39,7 @@ jobs:
         run: |
           source .portauth/keys.env
           source .portauth/integration.env
+          echo "::add-mask::$PORTAUTH_FINANCE_ADMIN_KEY"
           .venv/bin/python -m simulation.tests.live_deny_suite --run-id ci-deny-${{ github.run_id }}
           .venv/bin/python -m scripts.verify_live_run .portauth/simulation/ci-deny-${{ github.run_id }}
       - name: Full simulation S01–S08
@@ -45,6 +47,7 @@ jobs:
         run: |
           source .portauth/keys.env
           source .portauth/integration.env
+          echo "::add-mask::$PORTAUTH_FINANCE_ADMIN_KEY"
           .venv/bin/python -m simulation.run --suite full --run-id ci-full-${{ github.run_id }}
           .venv/bin/python -m scripts.verify_live_run .portauth/simulation/ci-full-${{ github.run_id }}
       - name: Upload public reports
@@ -56,6 +59,7 @@ jobs:
             .portauth/simulation/*/summary.md
             .portauth/simulation/*/results.csv
           if-no-files-found: ignore
+          include-hidden-files: true
       - name: Stop the stack
         if: always()
         run: docker compose --profile guard-demo --profile brenner down --volumes

@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from portauth_chain.fixtures import DENY_FIXTURES, INGRESS_ENFORCED
+from portauth_chain.fixtures import DENY_FIXTURES, INGRESS_ENFORCED, ROOT_MUTATING
 from portauth_chain.keys import KEY_NAMES, generate_private_jwk, kid_for
 from portauth_chain.profiles import AGENTS, AuthorizationContext, root_claims
 from portauth_chain.tokens import sign
@@ -94,6 +94,23 @@ class LiveChainSmokeTests(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         self.assertEqual(evaluate.call_count, 2)
         self.assertIn("W1.5", stdout)
+
+    def test_fast_deny_is_one_engine_enforced_fixture(self):
+        names = {fixture.name for fixture in DENY_FIXTURES}
+        self.assertIn(live_chain_smoke.FAST_DENY, names)
+        self.assertNotIn(live_chain_smoke.FAST_DENY, INGRESS_ENFORCED)
+        self.assertNotIn(live_chain_smoke.FAST_DENY, ROOT_MUTATING)
+
+    def test_fast_mode_fails_when_the_deny_fixture_is_not_found(self):
+        results = [SimpleNamespace(allowed=True, decision_id="allow-audit", error=None)]
+
+        with patch.object(live_chain_smoke, "FAST_DENY", "no_such_fixture"):
+            code, stdout, stderr, _, evaluate = self.invoke(results, ["--fast"])
+
+        self.assertEqual(code, 1)
+        self.assertEqual(evaluate.call_count, 1)
+        self.assertNotIn("PASS: W1.5", stdout)
+        self.assertIn("W1.5", stderr)
 
     def test_fast_mode_fails_when_over_30_seconds(self):
         results = [

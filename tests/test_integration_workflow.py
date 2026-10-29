@@ -31,6 +31,23 @@ class IntegrationWorkflowTests(unittest.TestCase):
         self.assertIn("if-no-files-found: ignore", block)
         self.assertRegex(block, r"actions/upload-artifact@[0-9a-f]{40} # v4\.6\.2")
 
+    def test_upload_includes_the_hidden_portauth_directory(self):
+        self.assertIn("include-hidden-files: true", _upload_block(_text()))
+
+    def test_every_step_that_sources_the_integration_env_masks_the_admin_key(self):
+        steps = re.split(r"\n      - name: ", _text())
+        sourcing = [step for step in steps if "source .portauth/integration.env" in step]
+        self.assertEqual(len(sourcing), 3)
+        mask = 'echo "::add-mask::$PORTAUTH_FINANCE_ADMIN_KEY"'
+        for step in sourcing:
+            self.assertIn(mask, step)
+            self.assertLess(step.index("source .portauth/integration.env"), step.index(mask))
+            self.assertLess(step.index(mask), step.index(".venv/bin/python"))
+
+    def test_dependency_check_step_names_what_it_needs(self):
+        self.assertIn(
+            "name: Dependency check (fails until Persons 1–4 merge and provider names are registered)", _text())
+
     def test_no_step_hides_failures(self):
         text = _text()
         self.assertNotIn("continue-on-error", text)

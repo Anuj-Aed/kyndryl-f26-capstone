@@ -180,6 +180,7 @@ def verify_run(directory: Path, *, environ: Mapping[str, str], opener=None, slee
 
     checkpoints = _start_checkpoints(directory)
     committed: dict[str, set[str]] = {}
+    audit_owner: dict[str, tuple] = {}
     for path in evidence_files:
         scenario = path.stem
         try:
@@ -203,6 +204,11 @@ def verify_run(directory: Path, *, environ: Mapping[str, str], opener=None, slee
                 continue
             if decision.get("status") == "DENY" and decision.get("outcome") == "committed":
                 failures.append(f"{scenario} {receiver}: decision: denied action was executed")
+            audit_id = decision.get("audit_record_id")
+            if isinstance(audit_id, str) and audit_id:
+                owner = (receiver, decision.get("idempotency_key"))
+                if audit_owner.setdefault(audit_id, owner) != owner:
+                    failures.append(f"{scenario} {receiver}: audit: audit_record_id reused by a different decision")
             engine = environ.get(variable[0], variable[1]).rstrip("/")
             reason = _check_audit(engine, decision, opener, sleeper)
             if reason:

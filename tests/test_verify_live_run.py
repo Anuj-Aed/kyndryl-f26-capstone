@@ -374,6 +374,35 @@ class VerifyLiveRunTests(unittest.TestCase):
         failures = verify_run(directory, environ=ENV, opener=run.services, sleeper=lambda s: None)
         self.assertTrue(any("summary" in f for f in failures))
 
+    def test_audit_record_reused_by_different_decisions_fails(self):
+        run = RunFixture(self.root)
+        run.summary(1, 1)
+        run.scenario("S1", [
+            decision("Odoo", "sim:post", "PERMIT", "committed", "a-shared"),
+            decision("Odoo", "sim:pay", "PERMIT", "committed", "a-shared"),
+        ], [("post", "Odoo"), ("pay", "Odoo")], {"state": "posted", "amount_total": 100.0, "amount_residual": 0.0})
+        failures = self.verify(run)
+        self.assertEqual(len([f for f in failures if "reused" in f]), 1, failures)
+        self.assertTrue(any(f.startswith("S1 Odoo: audit:") and "reused" in f for f in failures))
+        for secret in ("sim:post", "sim:pay", "a-shared"):
+            self.assertNotIn(secret, " ".join(failures))
+
+    def test_audit_record_reused_across_scenarios_fails(self):
+        run = RunFixture(self.root)
+        run.summary(2, 2)
+        bill = {"state": "posted", "amount_total": 100.0, "amount_residual": 100.0}
+        run.scenario("S1", [decision("Odoo", "sim:post", "PERMIT", "committed", "a-shared")], [("post", "Odoo")], bill)
+        run.scenario("S2", [decision("Odoo", "sim:post2", "PERMIT", "committed", "a-shared")], [("post", "Odoo")], bill)
+        self.assertTrue(any("reused" in f for f in self.verify(run)))
+
+    def test_same_decision_listed_twice_is_not_audit_reuse(self):
+        run = happy_run(self.root)
+        evidence = run.directory / "evidence" / "S1.json"
+        data = json.loads(evidence.read_text())
+        data["decisions"].append(dict(data["decisions"][1]))
+        evidence.write_text(json.dumps(data))
+        self.assertEqual([f for f in self.verify(run) if "reused" in f], [])
+
     def test_failures_never_echo_secrets(self):
         run = happy_run(self.root, {"state": "draft", "amount_total": 5245.0, "amount_residual": 5245.0})
         run.services.audits[("engine.test:3200", "a-post")] = (

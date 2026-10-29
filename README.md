@@ -4,11 +4,11 @@ Done:
 - Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
 - W1.3 PortAuth baseline ([`BASELINE.md`](BASELINE.md)).
 - W1.2 enforced in CI (`python -m scripts.check_pins`, covering every workflow).
-- W1.5 = `python -m scripts.live_chain_smoke --fast` in `guard.yml` (1 permit, 1 deny, ≤30 s against the live verifier). `scripts.fast_smoke` is offline only and is not W1.5.
 - All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 77 tests pass.
 
 Not done:
 - WBS 1.1 (Compose stack): vendor receiver.
+- WBS 1.5: wired, not yet run. `python -m scripts.live_chain_smoke --fast` in `guard.yml` sends 1 permit and 1 deny to the live verifier (≤30 s); confirm the first workflow run. `scripts.fast_smoke` is offline only and is not W1.5.
 - WBS 1.4 (Seed data): bill, journals, agent users, API keys.
 - Live acceptance (W3.7, W10.1, W10.2) is wired in `.github/workflows/integration.yml` but is pending the Person 1–4 merges; it fails at the dependency check until then. No live end-to-end completion is claimed.
 - WBS 2.6: the full deny-fixture engine check is wired into the guarded Linux workflow; it has not been run locally.
@@ -128,7 +128,7 @@ source .portauth/keys.env
 
 The setup configures a development procurement account and rotates its demo API key. The smoke test edits the seeded RFQ and restores its initial product/price on success. Add `--exercise-outage` to test stopping and restarting the development engine. See [guard design, supported edits, and tests](docs/odoo-po-guard.md).
 
-The guarded workflow also runs the live four-link allow and all WBS deny fixtures:
+The guarded workflow also runs the live four-link allow and the 12 engine-enforced WBS deny fixtures. The 13th, `oversized`, is enforced at Odoo ingress and is covered by `simulation.tests.live_deny_suite`:
 
 ```bash
 source .portauth/keys.env
@@ -145,7 +145,7 @@ Done:
 - Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
 - W1.3 baseline ([`BASELINE.md`](BASELINE.md)).
 - W1.2 enforced in CI (`python -m scripts.check_pins`).
-- W1.5 = `python -m scripts.live_chain_smoke --fast` in `guard.yml`; `scripts.fast_smoke` is offline only and is not W1.5.
+- W1.5 wired, not yet run: `python -m scripts.live_chain_smoke --fast` in `guard.yml`; `scripts.fast_smoke` is offline only and is not W1.5.
 - All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 91 tests pass.
 - WBS 4, ingress in `portauth_odoo` (W4.1–W4.4): the JSON-2 hook is found and written up ([`docs/odoo-json2-hook.md`](docs/odoo-json2-hook.md)); agent writes need valid `X-PortAuth-Chain` and `Idempotency-Key` headers, else 403; protected methods read them with `ingress.current()`; agent group. Odoo tests: `scripts/test_odoo_module.sh`, also run by the smoke test.
 - After pulling this branch, re-run `./scripts/setup_environment.sh` to upgrade the dev database and add the agent group (until then every agent counts as a human).
@@ -155,7 +155,7 @@ Done:
 Not done:
 - WBS 1: vendor receiver (W1.1), full bill/journal/4-agent seed (W1.4), teammate README check (W1.6).
 - Live acceptance (W3.7, W10.1, W10.2) is wired in `integration.yml`, pending the A/B/C/D merges (bridge, finance provider, evidence provider, vendor provider). No live end-to-end completion is claimed; confirm passing `guard.yml` and `integration.yml` runs.
-- The fixed offline fixture default still uses `P00001`; guarded-demo issuance uses the actual Odoo scenario instead. A real PortAuth four-link allow and all 13 deny fixtures are wired into the guarded Linux workflow, but were not run locally because Docker Desktop is unavailable. Full Caldwell/Brenner simulation acceptance still awaits the WBS bridge and live providers.
+- The fixed offline fixture default still uses `P00001`; guarded-demo issuance uses the actual Odoo scenario instead. A real PortAuth four-link allow and the 12 engine-enforced deny fixtures are wired into the guarded Linux workflow (`oversized` is delegated to `simulation.tests.live_deny_suite`), but were not run locally to avoid disturbing a separate local development stack already bound to the same ports. Full Caldwell/Brenner simulation acceptance still awaits the WBS bridge and live providers.
 - WBS 3, W5.4, W6.2–W6.4, and WBS 7–12.
 
 ## Tests

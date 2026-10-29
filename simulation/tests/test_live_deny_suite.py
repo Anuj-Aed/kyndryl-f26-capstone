@@ -90,8 +90,8 @@ class FakeOdoo:
 
     def export_evidence(self, binding, actions):
         self.exported.append([dict(action) for action in actions])
-        return {"decisions": [{"receiver": a["receiver"], "idempotency_key": a["idempotency_key"],
-                               "audit_record_id": a["audit_record_id"]} for a in actions]}
+        fields = ("receiver", "idempotency_key", "status", "decision_id", "audit_record_id", "outcome")
+        return {"decisions": [{field: a.get(field, "") for field in fields} for a in actions]}
 
 
 class LiveDenySuiteTests(unittest.TestCase):
@@ -193,6 +193,7 @@ class LiveDenySuiteTests(unittest.TestCase):
             self.submit(ENGINE)
 
         self.assertFalse(self.context.rows[0]["passed"])
+        self.assertEqual(self.context.rows[0]["actual_status"], "HTTP_200")
 
     def test_http_503_is_integration_error_not_denial(self):
         self.odoo.records_decision = False
@@ -251,6 +252,67 @@ class LiveDenySuiteTests(unittest.TestCase):
             self.submit(INGRESS)
 
         self.assertFalse(self.context.rows[0]["passed"])
+
+    def test_ingress_fixture_treats_non_final_provider_outcomes_as_unresolved_not_a_decision(self):
+        self.odoo.records_decision = False
+        self.odoo.reply = (403, INGRESS_BODY)
+        for outcome in ("pending", "in_progress", "unknown"):
+            self.odoo.evidence.resolve_action = lambda *args, outcome=outcome: {"outcome": outcome}
+            self.context.rows.clear()
+            with self.subTest(outcome=outcome):
+                self.submit(INGRESS)
+                self.assertTrue(self.context.rows[0]["passed"], self.context.rows[0]["failure"])
+
+    def test_ingress_fixture_with_final_provider_outcome_fails(self):
+        self.odoo.records_decision = False
+        self.odoo.reply = (403, INGRESS_BODY)
+        self.odoo.evidence.resolve_action = lambda *args: {"outcome": "denied", "decision_id": "d-1"}
+
+        with self.assertRaisesRegex(AssertionError, "native decision exists"):
+            self.submit(INGRESS)
+
+    def test_provider_exception_text_is_replaced_by_a_bounded_message(self):
+        cases = {ENGINE: lambda: setattr(self.odoo.bridge, "resolve_action", self.raiser),
+                 INGRESS: lambda: setattr(self.odoo.evidence, "resolve_action", self.raiser)}
+        for name, install in cases.items():
+            self.odoo = FakeOdoo()
+            self.context.backend.bridge = self.odoo.bridge
+            self.context.evidence = self.odoo.evidence
+            self.context.rows.clear()
+            self.odoo.records_decision = name == ENGINE
+            self.odoo.reply = (403, GUARD_BODY if name == ENGINE else INGRESS_BODY)
+            self.context.backend.opener = self.odoo.open
+            install()
+            with self.subTest(fixture=name), self.assertRaises(IntegrationError) as raised:
+                self.submit(name)
+            self.assertNotIn("pay-secret", str(raised.exception))
+            self.assertIsNone(raised.exception.__cause__)
+            self.assertTrue(raised.exception.__suppress_context__)
+            self.assertNotIn("pay-secret", self.context.rows[0]["failure"])
+            self.assertIn("RuntimeError", self.context.rows[0]["failure"])
+            self.assertNotIn("pay-secret", (self.directory / "events.jsonl").read_text(encoding="utf-8"))
+
+    @staticmethod
+    def raiser(*args):
+        raise RuntimeError("upstream said: Bearer pay-secret")
+
+    def test_main_never_prints_provider_exception_text(self):
+        for target in ("bridge", "evidence"):
+            self.odoo = FakeOdoo()
+            self.context.backend.bridge = self.odoo.bridge
+            self.context.evidence = self.odoo.evidence
+            self.context.rows.clear()
+            self.context.actions.clear()
+            self.odoo.records_decision = target == "bridge"
+            self.odoo.reply = (403, GUARD_BODY if target == "bridge" else INGRESS_BODY)
+            self.context.backend.opener = self.odoo.open
+            setattr(getattr(self.odoo, target), "resolve_action", self.raiser)
+            fixtures = {name: replace(fixture, build=lambda *a, **k: list(DENY_CHAIN))
+                        for name, fixture in FIXTURES.items()}
+            with self.subTest(target=target), patch.object(suite, "open_context", return_value=self.context),                     patch.object(suite, "FIXTURES", fixtures), redirect_stderr(io.StringIO()) as stderr:
+                code = suite.main(["--output", str(self.directory), "--run-id", "deny-run"])
+            self.assertEqual(code, 1)
+            self.assertNotIn("pay-secret", stderr.getvalue())
 
     def test_ingress_fixture_without_ingress_message_fails(self):
         self.odoo.records_decision = False
@@ -397,6 +459,44 @@ class LiveDenySuiteTests(unittest.TestCase):
         if os.name == "posix":
             for path in ("evidence/DENY.json", "summary.json", "results.csv"):
                 self.assertEqual(stat.S_IMODE((self.directory / path).stat().st_mode), 0o600)
+
+    def test_teardown_fails_the_run_when_exported_evidence_differs_from_the_resolved_decision(self):
+        self.submit(ENGINE)
+        key = suite.deny_key("run-1-DENY", ENGINE)
+        live = suite.LiveDenyFixtureTests
+        live.context = self.context
+        self.addCleanup(setattr, live, "context", None)
+        honest = self.odoo.bridge.export_evidence
+        for field in ("status", "decision_id", "audit_record_id", "outcome"):
+            def tampered(binding, actions, field=field):
+                evidence = honest(binding, actions)
+                for item in evidence["decisions"]:
+                    if item["idempotency_key"] == key:
+                        item[field] = "other-" + field
+                return evidence
+
+            self.odoo.bridge.export_evidence = tampered
+            with self.subTest(field=field), self.assertRaises(IntegrationError) as raised:
+                live.tearDownClass()
+            self.assertIn(ENGINE, str(raised.exception))
+            self.assertIn(field, str(raised.exception))
+            self.assertNotIn(key, str(raised.exception))
+            summary = json.loads((self.directory / "summary.json").read_text(encoding="utf-8"))
+            self.assertFalse(summary["scenarios"][0]["passed"])
+            self.assertIn("does not match", summary["scenarios"][0]["detail"])
+
+    def test_teardown_fails_the_run_when_an_engine_decision_is_missing_from_the_export(self):
+        self.submit(ENGINE)
+        live = suite.LiveDenyFixtureTests
+        live.context = self.context
+        self.addCleanup(setattr, live, "context", None)
+        self.odoo.bridge.export_evidence = lambda binding, actions: {"decisions": []}
+
+        with self.assertRaisesRegex(IntegrationError, ENGINE):
+            live.tearDownClass()
+
+        summary = json.loads((self.directory / "summary.json").read_text(encoding="utf-8"))
+        self.assertFalse(summary["scenarios"][0]["passed"])
 
     def test_teardown_marks_the_deny_scenario_passed_when_every_fixture_is_denied(self):
         self.context.rows.extend({"scenario_id": "DENY", "checkpoint": fixture.name, "passed": True, "failure": ""}
