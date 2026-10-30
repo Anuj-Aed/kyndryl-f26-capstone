@@ -8,22 +8,23 @@ def register(task):
     task.require_role("payments", bill_bound=True)
     task.require_committed("post")
     if task.scenario["credential_case"] == "expired_payment":
+        task.wait_step(role='Demo setup', label='Test an expired permission',
+                       message="For this test, replace Payments' permission with one that has already expired. The next request will test whether Caldwell blocks it. The system clock stays unchanged.", kind='fixture')
         claims = decode_unverified(task.chain[-1])
         now = int(datetime.now(timezone.utc).timestamp())
         claims.update(iat=now - 30, nbf=now - 30, exp=now - 1)
         task.chain[-1] = sign(claims, load_private_jwk("ap", task.environ))
-        task.events.emit(task.id, "Negative probe", "INFO", "Use an expired payment leaf; keep system clocks unchanged")
-    return task.perform("pay", "Caldwell / Payments", "Odoo",
-                        f"Register ${task.proposal['total']} payment from {task.proposal['journal_code']}")
+        task.events.emit(task.id, "Demo setup", "INFO", "Payments now holds an expired permission for this test. Caldwell will check its expiry when payment is requested.")
+    return task.perform("pay", "Caldwell / Payments", "Odoo")
 
 
 def repeat(task):
     task.require_role("payments", bill_bound=True)
     task.require_committed("pay")
-    return task.perform("pay_repeat", "Caldwell / Payments", "Odoo", "Repeat the exact payment with the SAME idempotency key; verify no duplicate")
+    return task.perform("pay_repeat", "Caldwell / Payments", "Odoo")
 
 
 def remit(task):
     task.require_role("payments", bill_bound=True)
     task.require_committed("pay")
-    return task.perform("remit", "Caldwell → Brenner", "Brenner", "Send actual payment references using the same full four-credential chain")
+    return task.perform("remit", "Caldwell → Brenner", "Brenner")

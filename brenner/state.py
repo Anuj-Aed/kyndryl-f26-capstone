@@ -56,6 +56,19 @@ class Store:
         finally:
             db.close()
 
+    def supplier(self, db, namespace):
+        return db.execute("SELECT * FROM supplier WHERE namespace=?", (namespace,)).fetchone()
+
+    def receipt(self, db, namespace, key):
+        return db.execute("SELECT * FROM receipts WHERE namespace=? AND key=?", (namespace, key)).fetchone()
+
+    def record_attempt(self, db, namespace, key, result, audit_id, action):
+        db.execute("INSERT INTO attempts(namespace,key,response,evaluated_audit_id,action) VALUES (?,?,?,?,?)",
+                   (namespace, key, json.dumps(result), audit_id, action))
+
+    def save_receipt(self, db, namespace, key, fingerprint, result):
+        db.execute("INSERT INTO receipts VALUES (?,?,?,?)", (namespace, key, fingerprint, json.dumps(result)))
+
     def mutate(self, capability, namespace, action, body, *, db=None):
         if capability is not self.__capability or capability is None or db is None:
             raise PermissionError("supplier writes require receiver authorization")

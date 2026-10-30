@@ -52,6 +52,7 @@ class Backend(Protocol):
     def preflight(self) -> dict: ...
     def prepare(self, request: dict) -> dict: ...
     def perform(self, checkpoint: str, binding: dict, proposal: dict, chain: list[str], key: str) -> ActionResult: ...
+    def check_offer(self, receiver: str, binding: dict, proposal: dict, chain: list[str], key: str) -> ActionResult: ...
     def snapshot(self, binding: dict) -> dict: ...
     def export_evidence(self, binding: dict, actions: list[dict]) -> dict: ...
 
@@ -193,6 +194,31 @@ class LiveBackend:
         result = ActionResult(**native)
         if status == 403 and result.status != "DENY":
             raise IntegrationError("HTTP result disagrees with native authorization evidence")
+        return result
+
+    def check_offer(self, receiver, binding, proposal, chain, key):
+        """Ask each receiving application for a non-mutating authorization preview."""
+        if receiver == "Odoo":
+            status, body = self.rpc(binding, "procurement", "purchase.order.line", "check_offer",
+                                    {"ids": [binding["line_id"]], "vals": {
+                                        "product_id": binding["substitute_product_id"],
+                                        "price_unit": float(proposal["unit_price"])}}, chain, key)
+        elif receiver == "Brenner":
+            payload = self.bridge.vendor_request("accept", binding, proposal, list(chain))
+            status, body = http_json(self.vendor + "/order/check", payload, {
+                "X-PortAuth-Chain": encode_chain(chain), "Idempotency-Key": key}, opener=self.opener)
+        else:
+            raise IntegrationError("unknown offer receiver")
+        if status not in (200, 403) or not isinstance(body, dict):
+            raise IntegrationError("The company could not check the offer; no order update was requested.")
+        try:
+            result = ActionResult(**body)
+        except TypeError:
+            raise IntegrationError("The company did not return a verifiable offer check.") from None
+        if (result.status == "ERROR" or not result.audit_record_id
+                or result.outcome != ("checked" if result.status == "PERMIT" else "denied")
+                or (status == 403 and result.status != "DENY")):
+            raise IntegrationError("The offer check was incomplete; no order update was requested.")
         return result
 
     def snapshot(self, binding):

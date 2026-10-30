@@ -257,3 +257,24 @@ class TestPOLineAdapter(IngressCase):
             with self.assertRaisesRegex(AccessError, "unsupported_line_state"):
                 self.line.with_user(self.agent).write({"price_unit": 52.45})
             verifier.assert_not_called()
+
+    def test_offer_check_uses_guard_context_without_saving_or_issuing_receipt(self):
+        verifier = self.patch(guard, "authorize", self.enforce_price)
+        for price, expected in ((52.45, "PERMIT"), (53.90, "DENY")):
+            response = self.call(self.agent_key, "purchase.order.line", "check_offer", {
+                "ids": [self.line.id], "vals": {"price_unit": price}},
+                chain=self.valid_chain(), key=f"offer-preview-{price}")
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["status"], expected)
+            self.assert_price(50)
+        # A previous preview cannot be replayed as a business write.
+        self.patch(guard, "authorize", lambda **kw: AuthorizationResult(False, "revoked-audit", error="credential_revoked"))
+        response = self.write({"price_unit": 52.45})
+        self.assertEqual(response.status_code, 403)
+        self.assert_price(50)
+
+    def test_offer_check_requires_authentication_and_valid_headers(self):
+        response = self.call(self.agent_key, "purchase.order.line", "check_offer", {
+            "ids": [self.line.id], "vals": {"price_unit": 52.45}})
+        self.assertEqual(response.status_code, 403)
+        self.assert_price(50)

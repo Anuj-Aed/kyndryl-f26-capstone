@@ -91,6 +91,38 @@ class PurchaseOrderLine(models.Model):
                     self.product_uom_id.id, self.discount, tuple(sorted(self.tax_ids.ids)))
         return resource, context, price, product, snapshot
 
+    def check_offer(self, vals):
+        """Evaluate the proposed write without changing the order or issuing a write receipt.
+
+        A preview is advisory. The ordinary write method must re-derive context
+        and re-authorize inside its own transaction, including revocation.
+        """
+        import os
+        headers = guard.request_headers(OPERATION)
+        if not ingress.is_agent(self.env.user):
+            guard.reject(OPERATION, "agent_identity_missing", headers=headers)
+        presenter = self.env.user.sudo().portauth_agent_id
+        if not presenter:
+            guard.reject(OPERATION, "agent_identity_missing", headers=headers)
+        resource, context, _, _, _ = self._portauth_candidate(vals, headers)
+        result = guard.authorize(
+            credentials=headers.chain, presenter_id=presenter, operation=OPERATION,
+            resource=resource, context=context, idempotency_key=headers.idempotency_key,
+            engine_url=os.environ.get("PORTAUTH_ENGINE_URL", "http://portauth-engine:3200"),
+            timeout=guard.VERIFIER_TIMEOUT)
+        reason = result.error or "authorization_denied"
+        for constraint in result.response.get("constraintResults", []):
+            if constraint.get("pass") is False and constraint.get("field") in {"amount", "priceIncreasePct"}:
+                reason = constraint["field"]
+                break
+        unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}
+        if not result.decision_id:
+            unavailable = True
+        return {"status": "ERROR" if unavailable else ("PERMIT" if result.allowed else "DENY"),
+                "constraint": "" if result.allowed and not unavailable else reason,
+                "decision_id": result.decision_id or "", "audit_record_id": result.decision_id or "",
+                "outcome": "checked" if result.allowed and not unavailable else ("not_committed" if unavailable else "denied")}
+
     def write(self, vals):
         if not ingress.is_agent(self.env.user):
             return super().write(vals)

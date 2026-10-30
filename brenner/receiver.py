@@ -12,14 +12,15 @@ from portauth_chain.profiles import AGENTS, BUYER_ISSUER_ID
 from portauth_chain.tokens import decode_unverified
 import jwt
 
-ROUTES = {"/order/accept": ("accept", "vendor_order:submit", AGENTS["procurement"]),
+ROUTES = {"/order/check": ("accept", "vendor_order:submit", AGENTS["procurement"]),
+          "/order/accept": ("accept", "vendor_order:submit", AGENTS["procurement"]),
           "/remittance": ("remit", "vendor_remittance:send", AGENTS["payments"])}
 
 
 class Receiver:
-    def __init__(self, path, *, engine_url, verifier=None, root_kid=None):
+    def __init__(self, path, *, engine_url, verifier=None, root_kid=None, store_factory=Store):
         self.__capability = object()
-        self.store = Store(path, self.__capability)
+        self.store = store_factory(path, self.__capability)
         self.engine_url = engine_url
         self.verifier = verifier or authorize
         self.root_kid = root_kid or kid_for("buyer_issuer")
@@ -34,8 +35,7 @@ class Receiver:
             def finish(status, reason, *, outcome="denied", receipt=None, http=403):
                 result = receipt or dict(status=status, constraint=reason, decision_id="brenner:" + str(uuid4()),
                                          audit_record_id=audit_id or "", outcome=outcome)
-                db.execute("INSERT INTO attempts(namespace,key,response,evaluated_audit_id,action) VALUES (?,?,?,?,?)",
-                           (str(namespace)[:128], str(key)[:128], json.dumps(result), audit_id, action))
+                self.store.record_attempt(db, str(namespace)[:128], str(key)[:128], result, audit_id, action)
                 return http, result
 
             fields = {"namespace", "po_ref", "line_id", "offer_id"}
@@ -70,7 +70,7 @@ class Receiver:
                         return finish("DENY", "required_claim_missing")
             except (ValueError, TypeError, jwt.PyJWTError):
                 return finish("DENY", "credential_incomplete")
-            row = db.execute("SELECT * FROM supplier WHERE namespace=?", (namespace,)).fetchone()
+            row = self.store.supplier(db, namespace)
             if not row:
                 return finish("DENY", "unknown_namespace")
             data = json.loads(row["data"])
@@ -90,7 +90,7 @@ class Receiver:
                 context["journalCode"] = payment["journal_code"]
                 context["billId"] = payment["bill_ref"]
             fingerprint = hashlib.sha256(json.dumps([route, body, list(chain)], sort_keys=True).encode()).hexdigest()
-            cached = db.execute("SELECT * FROM receipts WHERE namespace=? AND key=?", (namespace, key)).fetchone()
+            cached = self.store.receipt(db, namespace, key)
             if cached and cached["fingerprint"] != fingerprint:
                 return finish("DENY", "idempotency_conflict")
             try:
@@ -118,7 +118,11 @@ class Receiver:
                 return finish("PERMIT", "", receipt=json.loads(cached["response"]), http=200)
             if row["accepted" if action == "accept" else "remitted"]:
                 return finish("DENY", "already_recorded")
+            if route == "/order/check":
+                # Record the engine evaluation, but create no order/receipt.
+                # The eventual acceptance always performs a fresh verification.
+                return finish("PERMIT", "", outcome="checked", http=200)
             self.store.mutate(self.__capability, namespace, action, body, db=db)
             _, receipt = finish("PERMIT", "", outcome="committed", http=200)
-            db.execute("INSERT INTO receipts VALUES (?,?,?,?)", (namespace, key, fingerprint, json.dumps(receipt)))
+            self.store.save_receipt(db, namespace, key, fingerprint, receipt)
             return 200, receipt

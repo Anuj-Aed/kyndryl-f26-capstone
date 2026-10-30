@@ -27,6 +27,8 @@ DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / ".portauth" / "simulation
 def execute(task):
     coordinator.start(task)
     if task.scenario["credential_case"] == "unknown_issuer":
+        task.wait_step(role="Demo setup", label="Test permission from an unfamiliar organization",
+                       message="For this test, use proof of permission issued by an organization Brenner does not trust. The signatures are valid; the test is whether Brenner trusts the issuer.", kind="fixture")
         from portauth_chain.tokens import decode_unverified
         claims = decode_unverified(task.binding.get("unknown_root", ""))
         normal = decode_unverified(task.binding["root"])
@@ -34,19 +36,21 @@ def execute(task):
             raise IntegrationError("unknown-root fixture must differ in issuer/signature, not authority")
         task.chain = [task.binding["unknown_root"]]
         task.delegate("coordinator", "procurement", d1_claims)
-        task.events.emit(task.id, "Negative probe", "INFO", "Present a consistently signed chain rooted in an untrusted issuer to Brenner")
+        task.events.emit(task.id, "Demo setup", "INFO", "The request now carries permission from an unfamiliar organization. Next, ask Brenner to check it independently.")
         procurement.submit(task)
         return
     if task.scenario["credential_case"] == "tampered":
+        task.wait_step(role="Demo setup", label="Test altered proof of permission",
+                       message="For this test, change the signature on Procurement's proof of permission. Each company will independently check whether the altered proof can be trusted.", kind="fixture")
         parts = task.chain[-1].split(".")
         parts[-1] = ("A" if parts[-1][0] != "A" else "B") + parts[-1][1:]
         task.chain[-1] = ".".join(parts)
-        task.events.emit(task.id, "Negative probe", "INFO", "Alter procurement signature bytes; submit identical tampered chain at both receivers")
+        task.events.emit(task.id, "Demo setup", "INFO", "The proof of permission has been deliberately altered. The same altered proof will be sent to both companies.")
     amended = procurement.amend(task)
     if not amended:
-        task.events.emit(task.id, "Caldwell / Procurement", "STOP", "PO unchanged; AP and Payments will not run")
+        task.events.emit(task.id, "Caldwell / Procurement", "STOP", "Caldwell's purchase order is unchanged. Accounts Payable and Payments will not run because the purchase was blocked.")
         if task.scenario["probe_mode"] == "both_receivers":
-            task.events.emit(task.id, "Negative probe", "INFO", "Independent Brenner rejection check despite buyer denial")
+            task.events.emit(task.id, "Demo setup", "INFO", "The normal purchase stops here. For this safety test only, send the same request to Brenner to check whether its separate authorization service also blocks it.")
             procurement.submit(task)
         return
     if not procurement.submit(task):
@@ -54,7 +58,7 @@ def execute(task):
     if not accounts_payable.post(task):
         return
     if not payments.register(task):
-        task.events.emit(task.id, "Caldwell / Payments", "STOP", "Posted bill remains unpaid; no remittance will be sent")
+        task.events.emit(task.id, "Caldwell / Payments", "STOP", "The finalized bill remains unpaid. Stop here: Brenner will not receive a payment notice for a payment that never happened.")
         return
     if task.scenario["probe_mode"] == "repeat_payment" and not payments.repeat(task):
         return
@@ -77,15 +81,22 @@ def scenario_request(data, scenario_id, namespace):
             "policy": data.policy}
 
 
-def run(data, selected, directory, backend, events, environ, pace=0):
+def run(data, selected, directory, backend, events, environ, pace=0, step_control=None):
     results, outcomes = [], []
-    events.emit("", "Preflight", "START", "Validate completed WBS capabilities before creating company records")
+    def wait_step(scenario, role, label, message, kind):
+        if step_control is not None:
+            step_control.wait(scenario=scenario, role=role, label=label, message=message, kind=kind)
+    wait_step('', 'Preflight', 'Check the services', 'Check that both companies and their separate PortAuth services are reachable and configured for this demo. No purchase or payment records are created in this step.', 'preflight')
+    events.emit("", "Preflight", "START", "Checking the company services and permission checks before starting the purchase.")
     metadata = backend.preflight()
     private_json(directory / "manifest.json", {"run_id": directory.name, "fixture_sha256": data.digest,
                  "started_at": datetime.now(timezone.utc).isoformat(), "scenarios": selected,
-                 "services": metadata.get("versions", {}), "audiences": metadata["audiences"]})
-    events.emit("", "Preflight", "PASS", "Services and bridge ready; no simulated authorization fallback")
+                 "services": metadata.get("versions", {}), "audiences": metadata["audiences"],
+                 "execution_mode": "step_by_step" if step_control is not None else "automatic"})
+    events.emit("", "Preflight", "PASS", "Both companies are ready. Protected requests will use the running authorization services and company records.")
     for scenario_id in selected:
+        wait_step(scenario_id, 'Brenner / Sales', 'Review ' + scenario_id,
+                  data.scenarios[scenario_id]['description'] + ". Read Brenner's replacement-keyboard offer before beginning the purchase.", 'scenario')
         events.emit(scenario_id, "Scenario", "START", data.scenarios[scenario_id]["description"])
         request = scenario_request(data, scenario_id, f"{directory.name}-{scenario_id}")
         scenario, order, quote = request["scenario"], request["order"], dict(request["offer"])
@@ -94,17 +105,19 @@ def run(data, selected, directory, backend, events, environ, pace=0):
         detail = ""
         scenario_rows = []
         try:
-            events.emit(scenario_id, "Administrative seed", "START", "Create isolated draft order/bill, role accounts, offers, and fresh root")
+            wait_step(scenario_id, 'Demo setup', 'Prepare a fresh purchase',
+                      'Create a separate purchase order and draft bill for this scenario. Set up the teams and issue the Coordinator its initial signed permission for this purchase. No bill is finalized or paid yet.', 'setup')
+            events.emit(scenario_id, "Demo setup", "START", "Preparing a separate purchase order, draft bill and team permissions so this scenario does not reuse earlier purchases.")
             binding = prepare(backend, request, metadata["audiences"])
             private_json(directory / "private" / f"{scenario_id}.json", binding)
             task = Task(scenario=scenario, order=order, policy=data.policy, proposal=quote, binding=binding,
-                        backend=backend, events=events, environ=environ, pace=pace)
+                        backend=backend, events=events, environ=environ, pace=pace, step_control=step_control)
             initial = checked_snapshot(backend, binding)
             if (any(initial[k] for k in ("order_count", "posted_bill_count", "payment_count", "remittance_count", "payment_decision_count"))
                     or initial["po_unit_price"] != order["original_unit_price"]
                     or initial["product_ref"] != order["product_ref"] or initial["bill_state"] != "draft"):
                 raise IntegrationError("seed did not produce a fresh unchanged baseline")
-            events.emit(scenario_id, "Administrative seed", "READY", f"{binding['po_ref']}; original unit price ${order['original_unit_price']}; draft bill unpaid")
+            events.emit(scenario_id, "Demo setup", "READY", f"The new purchase is ready: {order['quantity']} keyboards at the original ${order['original_unit_price']} each. The bill is still a draft; no supplier order or payment has been created.")
             execute(task)
         except Exception as exc:
             # Responses/credentials can appear in exception text. Log only known safe messages.
@@ -112,7 +125,9 @@ def run(data, selected, directory, backend, events, environ, pace=0):
             events.emit(scenario_id, "Scenario", "ERROR", detail)
         if task is not None:
             try:
-                events.emit(scenario_id, "Evidence", "START", "Read native decisions/attempts and persisted company state")
+                wait_step(scenario_id, 'Result check', 'Check what both companies saved',
+                          "Read the authorization records and saved orders, bills, payments and payment notices. Compare them with this scenario's expected outcome, including any deliberate refusals.", 'evidence')
+                events.emit(scenario_id, "Result check", "START", "Checking the saved company records and authorization history to confirm what actually happened.")
                 evidence = backend.export_evidence(task.binding, task.actions)
                 private_json(directory / "evidence" / f"{scenario_id}.json", evidence)
                 expected = [dict(row) for row in data.tables["expectations"] if row["scenario_id"] == scenario_id]
@@ -123,13 +138,13 @@ def run(data, selected, directory, backend, events, environ, pace=0):
             except Exception as exc:
                 detail = str(exc) if isinstance(exc, IntegrationError) else f"{type(exc).__name__}: native evidence could not be verified"
         passed = bool(scenario_rows) and not detail and all(row["passed"] for row in scenario_rows)
-        detail = detail or ("Expected results, native evidence, and final state verified" if passed else "Checkpoint/state/evidence assertions failed; see results.csv")
+        detail = detail or ("This scenario behaved as intended. The authorization history and saved company records agree with the expected outcome, including any deliberate blocks." if passed else "The saved records or authorization history did not match the expected outcome. Review results.csv for the failed checks.")
         outcomes.append({"scenario_id": scenario_id, "passed": passed, "detail": detail})
         events.emit(scenario_id, "Scenario", "PASS" if passed else "FAIL", detail)
         write_report(directory, results, outcomes)
     passed = write_report(directory, results, outcomes)
     events.emit("", "Run complete", "PASS" if passed else "FAIL",
-                f"{sum(s['passed'] for s in outcomes)}/{len(outcomes)} scenarios passed; reports: {directory}")
+                f"{sum(s['passed'] for s in outcomes)} of {len(outcomes)} scenarios behaved as intended. A deliberate refusal can be a successful safety test. Reports: {directory}")
     return 0 if passed else 1
 
 
@@ -142,6 +157,8 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--run-id", default=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:8])
     parser.add_argument("--watch", action="store_true", help="serve a live local timeline; keep it open after the run until Ctrl+C")
+    parser.add_argument("--offer-driven", action="store_true", help="launch an agent before the supplier offer; check both companies before saving orders (browser-controlled)")
+    parser.add_argument("--step-by-step", action="store_true", help="wait for browser approval before each scenario, delegation, action and verification step")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--pace", type=float, default=0, help="presentation pause before each action (0–5 seconds)")
     args = parser.parse_args(argv)
@@ -154,7 +171,13 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
         parser.error("run ID cannot be a reserved Windows device name")
     try:
         data = Dataset(args.data)
-        selected = [args.scenario] if args.scenario else (list(data.scenarios) if args.suite == "full" else ["S01", "S02", "S03", "S04"])
+        selected = [args.scenario or "S01"] if args.offer_driven else [args.scenario] if args.scenario else (list(data.scenarios) if args.suite == "full" else ["S01", "S02", "S03", "S04"])
+        if args.offer_driven:
+            if args.suite == "full":
+                raise FixtureError("offer-driven mode handles one offer; omit --suite full")
+            from simulation.offer_demo import SUPPORTED_SCENARIOS
+            if len(selected) != 1 or selected[0] not in SUPPORTED_SCENARIOS:
+                raise FixtureError("offer-driven mode supports S01, S02, S03 and S07; use the existing runner for billing/payment cases")
         if not set(selected) <= data.scenarios.keys():
             raise FixtureError("unknown scenario ID")
         args.output.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -165,21 +188,31 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
         return 2
     events = Events(directory, stream)
     server = None
+    step_control = None
+    if args.step_by_step or args.offer_driven:
+        from simulation.step_control import StepControl
+        step_control = StepControl(events, workflow="offer_driven" if args.offer_driven else "purchase_and_payment")
     code = 2
     try:
-        if args.watch:
+        if args.watch or args.step_by_step or args.offer_driven:
             from simulation.watch import start, wait_for_interrupt
-            server = start(directory, args.port)
+            server = start(directory, args.port, step_control=step_control)
             events.emit("", "Live timeline", "INFO", f"Open http://127.0.0.1:{server.server_port} in a browser")
-        code = run(data, selected, directory, backend or LiveBackend(environ=env), events, env, args.pace)
+        if args.offer_driven:
+            from simulation.offer_demo import run_offer_demo
+            code = run_offer_demo(data, selected[0], directory, backend or LiveBackend(environ=env), events, env, step_control)
+        else:
+            code = run(data, selected, directory, backend or LiveBackend(environ=env), events, env, args.pace, step_control=step_control)
     except KeyboardInterrupt:
-        events.emit("", "Run interrupted", "ERROR", "Stopped; inspect native state before retrying any uncertain financial action")
+        events.emit("", "Run interrupted", "ERROR", "The demo stopped. Earlier completed actions remain saved. Check the company records before retrying a payment whose result is uncertain.")
         code = 130
     except Exception as exc:
         detail = str(exc) if isinstance(exc, IntegrationError) else f"{type(exc).__name__}: preflight/integration failed"
         events.emit("", "Run blocked", "ERROR", detail)
         write_report(directory, [], [{"scenario_id": "PREFLIGHT", "passed": False, "detail": detail}])
     finally:
+        if step_control is not None:
+            step_control.finish(code)
         if server:
             events.emit("", "Live timeline", "INFO", "Timeline remains available; press Ctrl+C to close")
             try:

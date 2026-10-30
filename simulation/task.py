@@ -14,6 +14,7 @@ from portauth_chain.profiles import AGENTS
 from portauth_chain.tokens import decode_unverified
 from portauth_chain.wallet import Wallet
 from simulation.clients import IntegrationError
+from simulation.narration import ACTION_LABELS, action_description, action_result
 from simulation.validate import COUNTS
 
 SNAPSHOT_FIELDS = set(COUNTS) | {"po_unit_price", "product_ref", "bill_total", "bill_state", "bill_residual",
@@ -43,13 +44,14 @@ def validate_snapshot(state):
 
 
 class Task:
-    def __init__(self, *, scenario, order, policy, proposal, binding, backend, events, environ, pace=0):
+    def __init__(self, *, scenario, order, policy, proposal, binding, backend, events, environ, pace=0, step_control=None):
         self.scenario, self.order, self.policy, self.proposal = scenario, order, policy, proposal
         self.binding, self.backend, self.events, self.environ = binding, backend, events, environ
         self.id = scenario["scenario_id"]
         self.chain = [binding["root"]]
         self.actions = []
         self.pace = pace
+        self.step_control = step_control
         self.increase = f"{(Decimal(proposal['unit_price']) / Decimal(order['original_unit_price']) - 1) * 100:.1f}"
 
     def require_committed(self, *checkpoints):
@@ -70,7 +72,21 @@ class Task:
             if bindings != [expected]:
                 raise IntegrationError("financial handoff must bind the exact bill")
 
+    def wait_step(self, *, role, label, message, kind, receiver=''):
+        if self.step_control is not None:
+            self.step_control.wait(scenario=self.id, role=role, label=label,
+                                   message=message, kind=kind, receiver=receiver)
+
     def delegate(self, parent_role, child_role, builder, **profile_fields):
+        names = {'coordinator': 'Coordinator', 'procurement': 'Procurement', 'ap': 'Accounts Payable', 'payments': 'Payments'}
+        from portauth_chain.profiles import PRICE_INCREASE_CAP_PCT, PAYMENT_AMOUNT_CAP, PAYMENT_JOURNALS, PAYMENT_WINDOW
+        notes = {
+            'procurement': f'The Coordinator gives Procurement signed proof of permission to handle this purchase. Procurement must keep the original restrictions and may increase the price by at most {PRICE_INCREASE_CAP_PCT}%.',
+            'ap': 'Procurement passes this purchase to Accounts Payable with permission restricted to this specific bill. The new permission no longer allows purchase-order changes or supplier-order submission.',
+            'payments': f'Accounts Payable gives Payments permission to pay this bill and notify Brenner. Payments cannot finalize bills; it may pay at most ${PAYMENT_AMOUNT_CAP:,} using bank account {", ".join(PAYMENT_JOURNALS)}, within {int(PAYMENT_WINDOW.total_seconds() / 60)} minutes or the earlier original expiry.'}
+        self.wait_step(role='Caldwell / ' + names[parent_role], label='Pass limited permission to ' + names[child_role],
+                       message=notes[child_role] + ' All earlier restrictions still apply; the next team cannot grant itself more authority.',
+                       kind='delegation')
         wallet = Wallet(list(self.chain), parent_role, load_private_jwk(parent_role, self.environ))
         now = datetime.now(timezone.utc)
         profile = builder(wallet.parent_claims, now, **profile_fields)
@@ -83,7 +99,10 @@ class Task:
         if callable(registrar) and decode_unverified(self.chain[0]).get("iss") == BUYER_ISSUER_ID:
             registrar(list(self.chain))
 
-    def perform(self, checkpoint, role, receiver, description):
+    def perform(self, checkpoint, role, receiver):
+        description = action_description(self, checkpoint)
+        self.wait_step(role=role, label=ACTION_LABELS[checkpoint], message=description,
+                       kind='action', receiver=receiver)
         logical_action = "pay" if checkpoint == "pay_repeat" else checkpoint
         key = "sim:" + hashlib.sha256(f"{self.binding['namespace']}:{receiver}:{logical_action}".encode()).hexdigest()[:40]
         before = checked_snapshot(self.backend, self.binding)
@@ -94,7 +113,7 @@ class Task:
 
         def heartbeat():
             while not stop.wait(2):
-                self.events.emit(self.id, role, "WAIT", f"Still waiting for {receiver}: {logical_action}", checkpoint=checkpoint)
+                self.events.emit(self.id, role, "WAIT", f"Waiting for {receiver} to finish checking and processing the request. The next step has not started.", checkpoint=checkpoint)
 
         thread = threading.Thread(target=heartbeat, daemon=True)
         thread.start()
@@ -111,14 +130,6 @@ class Task:
                              "outcome": result.outcome, "latency_ms": round((time.monotonic() - start) * 1000, 2),
                              "chain_digest": hashlib.sha256("\n".join(self.chain).encode()).hexdigest(),
                              "before": before, "after": after})
-        detail = f"{logical_action}: {result.status}"
-        if result.constraint:
-            detail += f"; reason={result.constraint}"
-        detail += (f"; orders={after['order_count']}, posted bills={after['posted_bill_count']}, "
-                   f"payments={after['payment_count']}, remittances={after['remittance_count']}")
-        self.events.emit(self.id, role, result.status, detail, checkpoint=checkpoint, receiver=receiver,
-                         decision_id=result.decision_id, audit_record_id=result.audit_record_id,
-                         latency_ms=self.actions[-1]["latency_ms"])
         business_fields = SNAPSHOT_FIELDS - {"payment_decision_count"}
         if result.status == "DENY" and any(before[k] != after[k] for k in business_fields):
             raise IntegrationError("denied action changed business state")
@@ -147,4 +158,8 @@ class Task:
                         for field in ("idempotency_key", "decision_id", "audit_record_id", "chain_digest"))
                         or before["payment_decision_count"] != 1 or after["payment_decision_count"] != 1):
                     raise IntegrationError("repeated payment changed native decision identity; downstream actions stopped")
+        self.events.emit(self.id, role, result.status, action_result(self, checkpoint, result, after),
+                         checkpoint=checkpoint, receiver=receiver, constraint=result.constraint,
+                         decision_id=result.decision_id, audit_record_id=result.audit_record_id,
+                         latency_ms=self.actions[-1]["latency_ms"])
         return result.status == "PERMIT"

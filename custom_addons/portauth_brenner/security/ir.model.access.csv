@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+scenario_read,Brenner scenario read,model_brenner_scenario,base.group_user,1,0,0,0
+attempt_read,Brenner attempt read,model_brenner_attempt,base.group_user,1,0,0,0
+receipt_read,Brenner receipt read,model_brenner_receipt,base.group_user,1,0,0,0
+remittance_read,Brenner remittance read,model_brenner_remittance,base.group_user,1,0,0,0
