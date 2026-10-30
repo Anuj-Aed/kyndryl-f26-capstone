@@ -160,6 +160,25 @@ Not done:
 
 ## Tests
 
+Run the [evaluation-plan suite](docs/evaluation-plan.md) to produce a concise
+scorecard with targets, measurements, and PASS/FAIL/BLOCKED results:
+
+```bash
+# Component checks; no Docker required. Live targets remain NOT RUN.
+.venv/bin/python -m scripts.evaluate --offline
+
+# Full evaluation, after setting up the integrated development stack.
+source .portauth/keys.env
+source .portauth/integration.env
+.venv/bin/python -m scripts.evaluate
+```
+
+Each invocation prints the path to `.portauth/evaluation/<run>/summary.md`.
+The full evaluation exercises ten complete buyer/vendor workflows, 24 signed
+attacks at both organizations, root/child revocation, 100 protected Odoo requests,
+and real authorization latency/concurrency. Missing services produce an
+incomplete report and a nonzero exit code.
+
 The [two-company simulation](simulation/README.md) supplies Caldwell/Brenner
 CSV fixtures, eight scripted scenarios, live terminal/browser progress, and
 native-evidence assertions. Validate its data with `python3 -m simulation.validate`
