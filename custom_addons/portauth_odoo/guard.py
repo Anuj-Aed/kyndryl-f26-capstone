@@ -12,7 +12,10 @@ from portauth_chain.denials import denial_message
 
 from . import evidence, ingress
 
-VERIFIER_TIMEOUT = 2.0
+# Keep this below the caller's 10-second request timeout so the application can
+# return a definite fail-closed result if the verifier is unavailable. Hosted
+# engines can take more than two seconds while producing durable audit evidence.
+VERIFIER_TIMEOUT = 8.0
 
 
 def reject(operation, reason, *, result=None, headers=None):

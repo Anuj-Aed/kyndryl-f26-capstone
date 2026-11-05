@@ -6,7 +6,13 @@ from unittest.mock import patch
 from portauth_chain import profiles
 from simulation import finance_provider, seed
 from simulation.clients import IntegrationError, REQUIRED_CAPABILITIES
-from simulation.finance_provider import BINDING_FIELDS, FINANCE_CAPABILITIES, REQUEST_FIELDS, STATE_FIELDS
+from simulation.finance_provider import (
+    BINDING_FIELDS,
+    FINANCE_CAPABILITIES,
+    PREPARE_TIMEOUT,
+    REQUEST_FIELDS,
+    STATE_FIELDS,
+)
 from simulation.task import validate_snapshot
 from simulation.tests.provider_support import Providers, request_for
 from simulation.wbs_bridge import FINANCE_FIELDS, WBSBridge
@@ -164,7 +170,7 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(body, {"request": request_for("S01")})
         self.assertEqual(headers["Authorization"], "Bearer " + KEY)
         self.assertEqual(headers["X-Odoo-Database"], "portauth_unit")
-        self.assertEqual(timeout, 10)
+        self.assertEqual(timeout, PREPARE_TIMEOUT)
         self.assertNotIn("expectations", repr(body))
         self.assertEqual(set(result), set(BINDING_FIELDS))
         seed.validate_buyer_binding(result, self.request)

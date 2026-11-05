@@ -1,0 +1,40 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TopicOwnerAdministration",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::390844784378:root"
+      },
+      "Action": [
+        "SNS:GetTopicAttributes",
+        "SNS:SetTopicAttributes",
+        "SNS:AddPermission",
+        "SNS:RemovePermission",
+        "SNS:DeleteTopic",
+        "SNS:Subscribe",
+        "SNS:ListSubscriptionsByTopic",
+        "SNS:Publish"
+      ],
+      "Resource": "arn:aws:sns:us-east-1:390844784378:uat-credit-limit-enforcement"
+    },
+    {
+      "Sid": "AllowOnlyThisAccountsBudgetsToPublish",
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "budgets.amazonaws.com"
+      },
+      "Action": "SNS:Publish",
+      "Resource": "arn:aws:sns:us-east-1:390844784378:uat-credit-limit-enforcement",
+      "Condition": {
+        "StringEquals": {
+          "aws:SourceAccount": "390844784378"
+        },
+        "ArnLike": {
+          "aws:SourceArn": "arn:aws:budgets::390844784378:*"
+        }
+      }
+    }
+  ]
+}

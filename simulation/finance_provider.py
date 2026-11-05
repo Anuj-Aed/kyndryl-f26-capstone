@@ -24,11 +24,12 @@ STATE_FIELDS = frozenset(
      "bill_residual", "payment_total"})
 
 TIMEOUT = 10
+PREPARE_TIMEOUT = 60
 MODEL = "portauth.finance.scenario"
 BILL_ID = "1"
 
 
-def _call(method, body):
+def _call(method, body, *, timeout=TIMEOUT):
     key = os.environ.get("PORTAUTH_FINANCE_ADMIN_KEY", "")
     if not key:
         raise IntegrationError(
@@ -38,7 +39,7 @@ def _call(method, body):
     try:
         status, payload = http_json(
             f"{url}/json/2/{MODEL}/{method}", body,
-            {"Authorization": "Bearer " + key, "X-Odoo-Database": database}, timeout=TIMEOUT)
+            {"Authorization": "Bearer " + key, "X-Odoo-Database": database}, timeout=timeout)
     except IntegrationError:
         raise
     except Exception:
@@ -89,7 +90,14 @@ def preflight() -> dict:
 def prepare(request: dict) -> dict:
     if not isinstance(request, dict) or set(request) != REQUEST_FIELDS:
         raise IntegrationError("Finance seed request must contain exactly the nine documented fields")
-    return _object(_call("prepare_scenario", {"request": request}), BINDING_FIELDS, "prepare_scenario")
+    # This setup creates accounting records and rotates four agent API keys. On
+    # a cold or recently restarted Odoo worker it can legitimately take longer
+    # than the timeout used by preflight and state reads.
+    return _object(
+        _call("prepare_scenario", {"request": request}, timeout=PREPARE_TIMEOUT),
+        BINDING_FIELDS,
+        "prepare_scenario",
+    )
 
 
 def snapshot(binding: dict) -> dict:

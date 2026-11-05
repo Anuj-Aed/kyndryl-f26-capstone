@@ -1,4 +1,5 @@
 from . import res_users
+from . import administration
 from . import evidence
 from . import purchase_order_line
 from . import purchase_order

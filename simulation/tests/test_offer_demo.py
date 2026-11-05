@@ -34,7 +34,7 @@ class OfferBackend(ServiceDouble):
 
 
 class OfferDemoTests(unittest.TestCase):
-    def run_case(self, scenario='S01', backend=None, *, verify=lambda *_: None):
+    def run_case(self, scenario='S01', backend=None, *, verify=lambda *_: None, human_decision='approve'):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name)
@@ -50,6 +50,8 @@ class OfferDemoTests(unittest.TestCase):
                     self.assertFalse(backend.calls)
                 if step['kind'] in {'check', 'scope', 'acceptance'}:
                     self.assertFalse(backend.calls)
+                if step['kind'] == 'business_decision':
+                    return human_decision
         code = run_offer_demo(Dataset(), scenario, path, backend, events, backend.environ, Control(), verify=verify)
         return code, json.loads((path / 'offer-result.json').read_text()), backend, stages, events.stream.getvalue()
 
@@ -70,6 +72,15 @@ class OfferDemoTests(unittest.TestCase):
         self.assertFalse(backend.checks)
         self.assertFalse(backend.calls)
         self.assertIn('7.8%', text)
+
+    def test_human_can_reject_after_company_checks_but_before_writes(self):
+        code, result, backend, stages, text = self.run_case(human_decision='reject')
+        self.assertEqual(code, 0)
+        self.assertEqual(result['state'], 'declined_by_human')
+        self.assertIn('business_decision', stages)
+        self.assertEqual(backend.checks, ['Odoo', 'Brenner'])
+        self.assertFalse(backend.calls)
+        self.assertIn('human business approver declined', text)
 
     def test_supplier_denial_after_buyer_preview_leaves_both_orders_unchanged(self):
         backend = OfferBackend(); backend.deny_supplier = True

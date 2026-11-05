@@ -9,3 +9,4 @@ from . import test_bill_post
 from . import test_payment_register
 from . import test_finance_paths
 from . import test_policy_map
+from . import test_administration

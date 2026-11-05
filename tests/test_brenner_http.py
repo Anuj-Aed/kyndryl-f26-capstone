@@ -34,7 +34,9 @@ class HttpTests(unittest.TestCase):
             "Content-Type": "application/json", "X-PortAuth-Chain": encode_chain(chain or self.chain),
             "Idempotency-Key": "http-action"})
         try:
-            response = urlopen(req, timeout=5)
+            # The receiver's verifier timeout must expire first so it can return
+            # a definite fail-closed 503 within the outer 10-second API budget.
+            response = urlopen(req, timeout=10)
         except HTTPError as exc:
             response = exc
         with response:

@@ -18,6 +18,7 @@ from simulation.validate import Dataset
 class TestPresenter:
     def wait(self, **step):
         print('ACCEPTANCE STEP: ' + step['label'], flush=True)
+        return 'approve' if 'approve' in (step.get('choices') or ()) else 'run'
 
 
 def run_suite(directory):

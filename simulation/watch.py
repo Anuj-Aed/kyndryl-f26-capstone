@@ -21,7 +21,20 @@ def wait_for_interrupt():
         tick.wait(timeout=0.5)
 
 
-def start(directory: Path, port=0, *, step_control=None):
+def _public_origin(value):
+    if value is None:
+        return None
+    parsed = urlsplit(value)
+    if (parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password
+            or parsed.path or parsed.query or parsed.fragment or value != f'https://{parsed.netloc}'):
+        raise ValueError('public origin must be an exact https://host[:port] origin')
+    return value
+
+
+def start(directory: Path, port=0, *, step_control=None, public_origin=None):
+    public_origin = _public_origin(public_origin)
+    public_host = urlsplit(public_origin).netloc if public_origin else None
+
     class Handler(BaseHTTPRequestHandler):
         def send_bytes(self, status, body, mime='application/json'):
             self.send_response(status)
@@ -39,7 +52,9 @@ def start(directory: Path, port=0, *, step_control=None):
         def control_origin(self):
             host = self.headers.get('Host', '')
             allowed = {f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}'}
-            return 'http://' + host if host in allowed else None
+            if host in allowed:
+                return 'http://' + host
+            return public_origin if public_origin and host == public_host else None
 
         def do_POST(self):
             # This endpoint can release one waiting step only. It cannot submit
@@ -61,7 +76,7 @@ def start(directory: Path, port=0, *, step_control=None):
                 if not 0 < size <= 2048:
                     raise ValueError
                 body = json.loads(self.rfile.read(size))
-                if (not isinstance(body, dict) or set(body) != {'step_id', 'token'}
+                if (not isinstance(body, dict) or set(body) not in ({'step_id', 'token'}, {'step_id', 'token', 'decision'})
                         or not isinstance(body['token'], str) or not isinstance(body['step_id'], str)):
                     raise ValueError
             except (ValueError, UnicodeError, RecursionError, TimeoutError):
@@ -70,7 +85,7 @@ def start(directory: Path, port=0, *, step_control=None):
             if not body['token'].isascii() or not hmac.compare_digest(body['token'], step_control.token):
                 self.send_json(403, {'error': 'token_refused'})
                 return
-            status = step_control.approve(body['step_id'])
+            status = step_control.decide(body['step_id'], body.get('decision', 'run'))
             self.send_json(status, {'accepted': status == 200})
 
         def do_GET(self):
@@ -109,11 +124,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--public-origin", help="exact HTTPS origin permitted to operate guided controls through a local reverse proxy")
     args = parser.parse_args(argv)
     if not args.directory.is_dir():
         parser.error("run directory does not exist")
-    server = start(args.directory, args.port)
-    print_progress(f"Timeline: http://127.0.0.1:{server.server_port} — Ctrl+C to close")
+    try:
+        server = start(args.directory, args.port, public_origin=args.public_origin)
+    except ValueError as exc:
+        parser.error(str(exc))
+    location = args.public_origin or f"http://127.0.0.1:{server.server_port}"
+    print_progress(f"Timeline: {location} — Ctrl+C to close")
     try:
         wait_for_interrupt()
     except KeyboardInterrupt:

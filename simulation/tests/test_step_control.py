@@ -171,6 +171,21 @@ class StepControlTests(unittest.TestCase):
         self.assertTrue(done.wait(1))
         self.assertEqual(self.control.approve(step_id), 409)
 
+    def test_business_decision_returns_approve_or_reject_and_is_audited(self):
+        result = []
+        def target():
+            result.append(self.control.wait(scenario='S01', role='Approver', label='Review',
+                                            message='Approve or reject', kind='business_decision',
+                                            choices=['approve', 'reject']))
+        self.worker(target)
+        state = self.waiting()
+        self.assertEqual(state['step']['choices'], ['approve', 'reject'])
+        self.assertEqual(self.control.decide(state['step']['id'], 'run'), 409)
+        self.assertEqual(self.control.decide(state['step']['id'], 'reject'), 200)
+        self.workers[-1].join(timeout=1)
+        self.assertEqual(result, ['reject'])
+        self.assertIn('"status": "REJECTED"', (self.path / 'events.jsonl').read_text())
+
     def test_finishing_releases_a_waiter_without_running_its_action(self):
         state, done = self.waiting_action()
         self.control.finish(130)
@@ -213,3 +228,23 @@ class StepControlTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, 403)
         finally:
             raised.exception.close()
+
+    def test_explicit_https_origin_can_control_through_a_reverse_proxy(self):
+        state, done = self.waiting_action()
+        public = 'https://demo.example.test'
+        server = start(self.path, 0, step_control=self.control, public_origin=public)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        local = f'http://127.0.0.1:{server.server_port}'
+        request = Request(local + '/control', headers={'Host': 'demo.example.test'})
+        with urlopen(request, timeout=3) as response:
+            actual = json.load(response)
+        payload = {'step_id': state['step']['id'], 'token': actual['token']}
+        self.assertEqual(self.post(local, payload, origin=public, host='demo.example.test')[0], 200)
+        self.assertTrue(done.wait(1))
+
+    def test_public_origin_must_be_an_exact_https_origin(self):
+        for value in ('http://demo.example.test', 'https://demo.example.test/path',
+                      'https://user@demo.example.test', 'https://demo.example.test/'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                start(self.path, 0, step_control=self.control, public_origin=value)

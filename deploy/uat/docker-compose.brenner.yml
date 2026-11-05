@@ -1,0 +1,8 @@
+services:
+  brenner-odoo:
+    command:
+      - odoo
+      - --database=brenner_trial
+      - --db-filter=^brenner_trial$
+      - --no-database-list
+      - --proxy-mode

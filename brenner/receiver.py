@@ -15,6 +15,7 @@ import jwt
 ROUTES = {"/order/check": ("accept", "vendor_order:submit", AGENTS["procurement"]),
           "/order/accept": ("accept", "vendor_order:submit", AGENTS["procurement"]),
           "/remittance": ("remit", "vendor_remittance:send", AGENTS["payments"])}
+VERIFIER_TIMEOUT = 8.0
 
 
 class Receiver:
@@ -97,7 +98,8 @@ class Receiver:
                 result = self.verifier(credentials=list(chain), presenter_id=presenter, operation=operation,
                                        resource=(f"/purchase-orders/{quote(data['po_ref'], safe='')}/lines/{quote(data['line_id'], safe='')}"
                                                  if action == "accept" else f"/vendor-bills/{quote(payment['bill_ref'], safe='')}/payments"),
-                                       context=context, idempotency_key=key, engine_url=self.engine_url, timeout=2.0)
+                                       context=context, idempotency_key=key, engine_url=self.engine_url,
+                                       timeout=VERIFIER_TIMEOUT)
             except Exception:
                 return finish("ERROR", "verifier_unavailable", http=503, outcome="not_committed")
             audit_id = result.decision_id

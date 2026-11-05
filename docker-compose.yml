@@ -30,6 +30,8 @@ services:
       PASSWORD: odoo
       PYTHONPATH: /opt/capstone
       PORTAUTH_ENGINE_URL: http://portauth-engine:3200
+      PORTAUTH_ISSUER_URL: http://portauth-issuer:3100
+      PORTAUTH_ISSUER_KEY: ${PORTAUTH_ISSUER_KEY:-dev-issuer-key-change-me}
     ports:
       - "127.0.0.1:8069:8069"
     volumes:

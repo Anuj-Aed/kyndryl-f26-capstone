@@ -20,6 +20,10 @@ from simulation.task import Task, checked_snapshot
 SUPPORTED_SCENARIOS = {'S01', 'S02', 'S03', 'S07'}
 
 
+class HumanRejected(RuntimeError):
+    """The human business approver declined after checks and before writes."""
+
+
 def scope_problem(task):
     """The agent's preliminary check of its own scope, never a receiver permit."""
     try:
@@ -61,8 +65,9 @@ def verify_checks(checks, environ):
 def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_control, *, verify=verify_checks):
     # Import here to avoid a cycle with main's legacy scenario selection.
     from simulation.run import scenario_request
-    def wait(role, label, message, kind, receiver=''):
-        step_control.wait(scenario=scenario_id, role=role, label=label, message=message, kind=kind, receiver=receiver)
+    def wait(role, label, message, kind, receiver='', choices=None):
+        return step_control.wait(scenario=scenario_id, role=role, label=label, message=message,
+                                 kind=kind, receiver=receiver, choices=choices)
     checks, rows, task = [], [], None
     state = 'not_started'
     detail = ''
@@ -130,9 +135,7 @@ def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_
             state = 'declined_by_agent'
             events.emit(scenario_id, 'Buyer agent', 'STOP', problem + ' I will not accept it or request changes to either company’s order. A human must decide what to do next.')
         else:
-            events.emit(scenario_id, 'Buyer agent', 'READY', 'The replacement meets the product requirements and fits my purchase limits. I can request acceptance, but I cannot approve either company’s records myself.')
-            wait('Buyer agent', 'Prepare a conditional acceptance',
-                 'Accept the proposed replacement within the agent’s scope, subject to both companies’ permission checks. Keep it pending; neither order is changed yet.', 'acceptance')
+            events.emit(scenario_id, 'Buyer agent', 'READY', 'The replacement meets the product requirements and fits my purchase limits. I can ask both companies to verify permission, but I cannot approve either company’s records myself.')
             private_json(directory / 'private' / 'outbox' / 'acceptance.json', {
                 'offer_id': task.proposal['offer_id'], 'po_ref': binding['po_ref'], 'status': 'pending_company_checks',
                 'quantity': task.proposal['quantity'], 'unit_price': task.proposal['unit_price'], 'total': task.proposal['total']})
@@ -157,6 +160,11 @@ def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_
                 state = 'rejected_by_company'
                 events.emit(scenario_id, 'Buyer agent', 'STOP', 'Both companies did not approve. The conditional acceptance is rejected; Caldwell’s purchase is unchanged and Brenner has not confirmed a replacement order.')
             else:
+                human_decision = wait('Caldwell / Business approver', 'Approve or reject the verified replacement',
+                     'Both PortAuth services permitted the proposed actions. Review the replacement before either company saves it. Rejection leaves both orders unchanged.',
+                     'business_decision', choices=['approve', 'reject'])
+                if human_decision == 'reject':
+                    raise HumanRejected()
                 state = 'approved_pending_save'
                 wait('Buyer agent', 'Save the replacement order in both companies',
                      'Both independent permission checks allowed the request. Now update Caldwell’s purchase and confirm Brenner’s order. Each application checks permission again before saving. These are separate database saves; any incomplete update will be reported.', 'commit')
@@ -194,11 +202,16 @@ def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_
             rows.append({'scenario_id': scenario_id, 'checkpoint': 'check_' + c['receiver'], 'actual_status': c['status'],
                          'passed': True, 'decision_id': c['decision_id'], 'audit_record_id': c['audit_record_id']})
         events.emit(scenario_id, 'Buyer agent', 'WAIT', 'This offer is finished. The demo process stays open until you stop it. Its permission is for this purchase only; use a fresh run for another purchase. No new offer is generated automatically.')
+    except HumanRejected:
+        state = 'declined_by_human'
+        detail = 'The human business approver declined after both PortAuth checks permitted the request. Neither company order was changed.'
+        events.emit(scenario_id, 'Caldwell / Business approver', 'STOP', detail)
     except Exception as exc:
         state = 'needs_attention' if state in {'saving', 'complete'} else 'blocked'
-        detail = str(exc) if isinstance(exc, IntegrationError) else 'The offer workflow stopped unexpectedly. Check the saved records before retrying.'
+        detail = (str(exc) if isinstance(exc, IntegrationError) else
+                  'The offer workflow stopped unexpectedly (%s). Check the saved records before retrying.' % type(exc).__name__)
         events.emit(scenario_id, 'Buyer agent', 'ERROR', detail)
-    passed = state in {'complete', 'declined_by_agent', 'rejected_by_company'}
+    passed = state in {'complete', 'declined_by_agent', 'declined_by_human', 'rejected_by_company'}
     private_json(directory / 'offer-result.json', {'state': state, 'checks': checks, 'detail': detail,
                  'actions': task.actions if task else []})
     write_report(directory, rows, [{'scenario_id': scenario_id, 'passed': passed, 'detail': detail}])

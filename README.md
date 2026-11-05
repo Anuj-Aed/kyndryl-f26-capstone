@@ -1,5 +1,20 @@
 # Simulation development handoff
 
+For browser-based testing of the hosted Caldwell, Brenner, and guided-demo
+websites, start with [UAT_README.md](UAT_README.md). It contains the live URLs,
+role logins, exact test cases, expected results, cleanup, and defect template.
+
+## Hosted UAT and agents
+
+The hosted UAT is a prototype built with assistance from AI coding tools. Its
+guided purchase demo uses predefined agent roles and identities in code; it is
+a scripted walkthrough, not an autonomous agent platform. Odoo does not
+currently provide a browsable agent registry or wallet connection. A credential
+grant's **Agent ID** is the identity written into that credential, not an Odoo
+agent record or a delivery address. Issuing a grant stores its token in Odoo;
+it does not deliver the token to an agent. See the credential handoff section
+in [UAT_README.md](UAT_README.md) for the current manual process and limits.
+
 For the current interactive and agent-first offer simulation work on this branch,
 start with [README_HANDOFF.md](README_HANDOFF.md). It covers implementation status,
 setup, validation, known limitations and suggested next work.

@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 from unittest.mock import Mock
 
-from brenner.receiver import Receiver
+from brenner.receiver import Receiver, VERIFIER_TIMEOUT
 from brenner.state import SupplierAdmin
 from brenner.integration import vendor_request, snapshot, resolve_action, export_evidence
 from portauth_chain.authorization import AuthorizationResult
@@ -48,6 +48,7 @@ class BrennerTests(unittest.TestCase):
         self.assertEqual(snapshot(self.path, self.binding)["order_count"], 1)
         sent = self.verifier.call_args.kwargs
         self.assertEqual(sent["engine_url"], "http://brenner-engine:3200")
+        self.assertEqual(sent["timeout"], VERIFIER_TIMEOUT)
         self.assertEqual(sent["operation"], "vendor_order:submit")
         self.assertEqual(sent["context"]["amount"], 5245.0)
         self.assertEqual(sent["context"]["priceIncreasePct"], 4.9)

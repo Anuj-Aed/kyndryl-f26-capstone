@@ -1,0 +1,8 @@
+services:
+  odoo:
+    command:
+      - odoo
+      - --database=portauth_test
+      - --db-filter=^portauth_test$
+      - --no-database-list
+      - --proxy-mode

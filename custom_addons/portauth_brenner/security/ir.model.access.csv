@@ -1,5 +1,11 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 scenario_read,Brenner scenario read,model_brenner_scenario,base.group_user,1,0,0,0
-attempt_read,Brenner attempt read,model_brenner_attempt,base.group_user,1,0,0,0
-receipt_read,Brenner receipt read,model_brenner_receipt,base.group_user,1,0,0,0
+attempt_read,Brenner attempt read,model_brenner_attempt,group_portauth_auditor,1,0,0,0
+receipt_read,Brenner receipt read,model_brenner_receipt,group_portauth_auditor,1,0,0,0
 remittance_read,Brenner remittance read,model_brenner_remittance,base.group_user,1,0,0,0
+credential_system,Brenner credential system,model_brenner_credential,base.group_system,1,1,1,1
+credential_admin,Brenner credential administrator,model_brenner_credential,group_portauth_credential_admin,1,1,1,1
+admin_event_system,Brenner admin event system,model_brenner_admin_event,base.group_system,1,1,1,0
+admin_event_auditor,Brenner admin event auditor,model_brenner_admin_event,group_portauth_auditor,1,0,0,0
+approval_system,Brenner approval system,model_brenner_business_approval,base.group_system,1,1,1,0
+approval_approver,Brenner approval approver,model_brenner_business_approval,group_portauth_approver,1,1,0,0
