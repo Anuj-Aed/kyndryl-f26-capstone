@@ -105,7 +105,7 @@ class StepControlTests(unittest.TestCase):
         self.worker(target)
         return backend, result
 
-    def test_setup_and_each_business_action_wait_for_a_distinct_approval(self):
+    def test_setup_and_each_business_action_wait_for_a_presenter_click(self):
         backend, result = self.start_run(['S01'])
         first = self.waiting()
         self.assertEqual(first['step']['kind'], 'preflight')
@@ -122,10 +122,10 @@ class StepControlTests(unittest.TestCase):
                 self.assertFalse(backend.bindings)
             self.assertFalse(backend.calls)
             previous = state['step']['id']
-            self.assertEqual(self.control.approve(previous), 200)
+            self.assertEqual(self.control.continue_step(previous), 200)
         next_step = self.waiting(previous)
         self.assertEqual([call['checkpoint'] for call in backend.calls], ['amend'])
-        self.assertEqual(self.control.approve(previous), 409)
+        self.assertEqual(self.control.continue_step(previous), 409)
         self.assertEqual(self.control.snapshot()['step']['id'], next_step['step']['id'])
         self.drain(result)
         self.assertEqual(result, [0])
@@ -144,7 +144,7 @@ class StepControlTests(unittest.TestCase):
             self.assertNotEqual(step['id'], previous)
             kinds.append(step['kind'])
             previous = step['id']
-            self.assertEqual(self.control.approve(previous), 200)
+            self.assertEqual(self.control.continue_step(previous), 200)
             until(lambda: result or self.control.snapshot()['phase'] != 'waiting'
                   or self.control.snapshot()['step']['id'] != previous)
         self.fail('Too many guided steps')
@@ -162,29 +162,29 @@ class StepControlTests(unittest.TestCase):
     def test_duplicate_and_future_clicks_are_not_queued(self):
         state, done = self.waiting_action()
         self.assertFalse(done.is_set())
-        self.assertEqual(self.control.approve('future-step'), 409)
+        self.assertEqual(self.control.continue_step('future-step'), 409)
         self.assertFalse(done.is_set())
         step_id = state['step']['id']
         with ThreadPoolExecutor(max_workers=2) as pool:
-            replies = list(pool.map(self.control.approve, [step_id, step_id]))
+            replies = list(pool.map(self.control.continue_step, [step_id, step_id]))
         self.assertEqual(sorted(replies), [200, 409])
         self.assertTrue(done.wait(1))
-        self.assertEqual(self.control.approve(step_id), 409)
+        self.assertEqual(self.control.continue_step(step_id), 409)
 
-    def test_business_decision_returns_approve_or_reject_and_is_audited(self):
+    def test_demo_control_only_continues_steps_not_business_approval(self):
         result = []
         def target():
             result.append(self.control.wait(scenario='S01', role='Approver', label='Review',
-                                            message='Approve or reject', kind='business_decision',
-                                            choices=['approve', 'reject']))
+                                            message='The agent may proceed after permission checks.', kind='commit'))
         self.worker(target)
         state = self.waiting()
-        self.assertEqual(state['step']['choices'], ['approve', 'reject'])
-        self.assertEqual(self.control.decide(state['step']['id'], 'run'), 409)
-        self.assertEqual(self.control.decide(state['step']['id'], 'reject'), 200)
+        self.assertNotIn('choices', state['step'])
+        self.assertEqual(self.control.continue_step(state['step']['id']), 200)
         self.workers[-1].join(timeout=1)
-        self.assertEqual(result, ['reject'])
-        self.assertIn('"status": "REJECTED"', (self.path / 'events.jsonl').read_text())
+        self.assertEqual(result, [True])
+        events = (self.path / 'events.jsonl').read_text()
+        self.assertIn('"status": "CONTINUED"', events)
+        self.assertNotIn('Human decision', events)
 
     def test_finishing_releases_a_waiter_without_running_its_action(self):
         state, done = self.waiting_action()
@@ -193,7 +193,7 @@ class StepControlTests(unittest.TestCase):
         self.assertFalse(self.workers[-1].is_alive())
         self.assertFalse(done.is_set())
         self.assertEqual(self.control.snapshot()['phase'], 'stopped')
-        self.assertEqual(self.control.approve(state['step']['id']), 410)
+        self.assertEqual(self.control.continue_step(state['step']['id']), 410)
 
     def test_http_requires_same_origin_and_control_token_before_releasing(self):
         state, done = self.waiting_action()
@@ -207,6 +207,8 @@ class StepControlTests(unittest.TestCase):
         self.assertEqual(self.post(base, {**payload, 'token':'wrong'})[0], 403)
         self.assertEqual(self.post(base, payload, content_type='text/plain')[0], 400)
         self.assertEqual(self.post(base, {'token':actual['token']})[0], 400)
+        self.assertEqual(self.post(base, {**payload, 'decision':'approve'})[0], 400)
+        self.assertEqual(self.post(base, {**payload, 'decision':'reject'})[0], 400)
         self.assertFalse(done.is_set())
         self.assertEqual(self.post(base, payload)[0], 200)
         self.assertTrue(done.wait(1))

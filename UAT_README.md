@@ -120,9 +120,10 @@ and audit browser walkthroughs above remain useful for usability checks.
 | 5 | Resolve | The Controller starts from a refused payment, performs the payment through ordinary Odoo accounting under their own login, and links the actual reconciled payment to the refusal. The agent denial remains unchanged. |
 | 6 | Export | The Controller downloads a JSON audit checklist containing the chain, action, verdict/reason, native audit ID, attempts, timestamps, and any linked human resolution. |
 
-These checks are distinct from the **guided demo** below. The guided demo is a
-human-paced purchase walkthrough and intentionally asks for an approval; use
-the automatic S01 finance simulation for the zero-human-touch acceptance case.
+These checks are distinct from the **guided demo** below. The guided demo pauses
+so a presenter can follow each stage. When both PortAuth services permit the
+replacement, the agent saves it automatically without a business approval. The
+step controls only advance the walkthrough; they do not grant permission.
 
 ### Controller screens
 
@@ -351,9 +352,9 @@ For a **Deny** or **Error** request, expected result:
    `uat.approver` / `uat.approver`.
 3. Read the **Your turn** panel before each action.
 4. Select **Run next step** to advance exactly one stage.
-5. At the business-decision stage, review the replacement order. Select
-   **Approve request** to complete the successful path, or **Reject request** to
-   verify that both company orders remain unchanged.
+5. Run the two company permission checks. If both permit, the agent proceeds to
+   update both orders automatically. If either denies, the agent stops and the
+   orders remain unchanged. There is no business approval prompt.
 
 The successful walkthrough should show this sequence:
 
@@ -363,15 +364,16 @@ The successful walkthrough should show this sequence:
 4. The agent prepares a conditional acceptance without saving either order.
 5. Caldwell independently asks Caldwell PortAuth for a technical decision.
 6. Brenner independently asks Brenner PortAuth for a technical decision.
-7. A human approves only after both technical checks permit the request.
+7. If both checks permit the request, the agent proceeds automatically.
 8. Both companies recheck authority and save their matching order updates.
 
 Expected result:
 
-- each click advances only the announced step;
-- technical **Allowed** or **Blocked** decisions remain separate from human
-  approval;
-- human approval cannot override a technical denial;
+- each click advances the walkthrough but does not approve or authorize an
+  action;
+- if either company blocks the request, the agent stops before either write;
+- if both companies allow it, the agent saves both updates without waiting for
+  human approval;
 - the final timeline reports whether both companies saved matching state; and
 - technical details expose decision/audit identifiers without exposing bearer
   credentials.
@@ -397,8 +399,8 @@ A UAT run passes only when all applicable statements are true:
 - [ ] Ordinary users cannot access protected administration or audit data.
 - [ ] A human cannot approve a PortAuth Deny or Error.
 - [ ] Every lifecycle and business decision identifies its actor and time.
-- [ ] The guided demo clearly separates agent checks, two company decisions,
-      human approval, and saved business changes.
+- [ ] The guided demo clearly shows that both company permission checks are
+      required and the agent proceeds automatically after both allow.
 - [ ] No sensitive credential token appears in shared evidence.
 
 ## Reporting a problem

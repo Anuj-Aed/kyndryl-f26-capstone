@@ -48,9 +48,10 @@ PortAuth remains the technical decision maker. A business approver may approve
 only a request whose recorded PortAuth result is **Permit**; Odoo rejects any
 attempt to override **Deny** or **Error**. Approval and rejection are final and
 retained. In the offer walkthrough, both Caldwell and Brenner perform their
-non-mutating PortAuth checks before the explicit human Approve/Reject step.
-Rejecting prevents both order writes; a technical denial never reaches the
-human approval step.
+non-mutating PortAuth checks before the buyer agent proceeds automatically when
+both permit. The guided demo does not require a business approval for an
+authorized agent action. A technical denial stops the agent before either
+company writes an order.
 
 ## Audit UAT
 

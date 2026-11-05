@@ -34,7 +34,7 @@ class OfferBackend(ServiceDouble):
 
 
 class OfferDemoTests(unittest.TestCase):
-    def run_case(self, scenario='S01', backend=None, *, verify=lambda *_: None, human_decision='approve'):
+    def run_case(self, scenario='S01', backend=None, *, verify=lambda *_: None):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name)
@@ -50,18 +50,19 @@ class OfferDemoTests(unittest.TestCase):
                     self.assertFalse(backend.calls)
                 if step['kind'] in {'check', 'scope', 'acceptance'}:
                     self.assertFalse(backend.calls)
-                if step['kind'] == 'business_decision':
-                    return human_decision
         code = run_offer_demo(Dataset(), scenario, path, backend, events, backend.environ, Control(), verify=verify)
         return code, json.loads((path / 'offer-result.json').read_text()), backend, stages, events.stream.getvalue()
 
     def test_launch_precedes_offer_and_both_checks_precede_any_order_update(self):
-        code, result, backend, stages, _ = self.run_case()
+        code, result, backend, stages, text = self.run_case()
         self.assertEqual(code, 0)
         self.assertEqual(result['state'], 'complete')
         self.assertLess(stages.index('launch'), stages.index('offer'))
+        self.assertNotIn('business_decision', stages)
         self.assertEqual(backend.checks, ['Odoo', 'Brenner'])
         self.assertEqual([c['checkpoint'] for c in backend.calls], ['amend', 'accept'])
+        self.assertIn('no human business approval is needed', text)
+        self.assertNotIn('approve or reject', text.lower())
         state = next(iter(backend.states.values()))
         self.assertEqual((state['order_count'], state['payment_count'], state['posted_bill_count']), (1, 0, 0))
 
@@ -72,15 +73,6 @@ class OfferDemoTests(unittest.TestCase):
         self.assertFalse(backend.checks)
         self.assertFalse(backend.calls)
         self.assertIn('7.8%', text)
-
-    def test_human_can_reject_after_company_checks_but_before_writes(self):
-        code, result, backend, stages, text = self.run_case(human_decision='reject')
-        self.assertEqual(code, 0)
-        self.assertEqual(result['state'], 'declined_by_human')
-        self.assertIn('business_decision', stages)
-        self.assertEqual(backend.checks, ['Odoo', 'Brenner'])
-        self.assertFalse(backend.calls)
-        self.assertIn('human business approver declined', text)
 
     def test_supplier_denial_after_buyer_preview_leaves_both_orders_unchanged(self):
         backend = OfferBackend(); backend.deny_supplier = True

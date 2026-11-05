@@ -158,7 +158,7 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
     parser.add_argument("--run-id", default=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:8])
     parser.add_argument("--watch", action="store_true", help="serve a live local timeline; keep it open after the run until Ctrl+C")
     parser.add_argument("--offer-driven", action="store_true", help="launch an agent before the supplier offer; check both companies before saving orders (browser-controlled)")
-    parser.add_argument("--step-by-step", action="store_true", help="wait for browser approval before each scenario, delegation, action and verification step")
+    parser.add_argument("--step-by-step", action="store_true", help="pause for the presenter to advance each scenario, delegation, action and verification step")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--public-origin", help="exact HTTPS origin permitted to operate guided controls through a local reverse proxy")
     parser.add_argument("--pace", type=float, default=0, help="presentation pause before each action (0–5 seconds)")

@@ -39,15 +39,14 @@ order writes and grant no reusable write authorization.
    the same chain. Brenner derives its own context from its supplier records and
    uses its separate engine. Leave its order unconfirmed. If either company
    refuses, do not request either business update.
-7. **Human approves or rejects after both allow.** The business approver sees
-   the proposed replacement only after both technical checks permit it. A
-   rejection leaves both orders unchanged. A technical denial never reaches
-   this approval step, so a person cannot override PortAuth.
-8. **Save both orders after human approval.** Use the existing protected purchase
-   write and supplier acceptance paths. Each receiver rechecks permissions and
-   revocation at save time; previews cannot bypass those checks. Verify both
-   saved orders and their native decisions, and independently verify the signed
-   audits for the preliminary checks.
+7. **The agent proceeds automatically when both allow.** There is no human
+   business approval step. If either company denies the request, the agent stops
+   and neither order changes.
+8. **Save both orders.** Use the existing protected purchase write and supplier
+   acceptance paths. Each receiver rechecks permissions and revocation at save
+   time; previews cannot bypass those checks. Verify both saved orders and their
+   native decisions, and independently verify the signed audits for the
+   preliminary checks.
 
 The agent is a script in a long-lived demo process. It waits for the presenter to
 publish the offer rather than being started by the offer. This walkthrough covers
@@ -59,10 +58,11 @@ is made in this mode.
 
 ## Separate databases and failure handling
 
-“Both permit, then human approval, before saving” is enforced by the runner: a
-refusal, unavailable permission check, or human rejection leaves both business
-records unchanged. Preview audits/attempts and the human decision event are
-retained. A preview is advisory, not a permission reservation.
+“Both permit, then the agent saves automatically” is enforced by the runner: a
+refusal or unavailable permission check leaves both business records unchanged.
+The step-by-step controls only pace the presenter’s view; they do not approve an
+action. Preview audits and attempts are retained. A preview is advisory, not a
+permission reservation.
 
 The two order saves are separate transactions, not an atomic distributed
 transaction. Permission can expire or be revoked between a preview and a save,

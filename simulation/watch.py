@@ -76,7 +76,7 @@ def start(directory: Path, port=0, *, step_control=None, public_origin=None):
                 if not 0 < size <= 2048:
                     raise ValueError
                 body = json.loads(self.rfile.read(size))
-                if (not isinstance(body, dict) or set(body) not in ({'step_id', 'token'}, {'step_id', 'token', 'decision'})
+                if (not isinstance(body, dict) or set(body) != {'step_id', 'token'}
                         or not isinstance(body['token'], str) or not isinstance(body['step_id'], str)):
                     raise ValueError
             except (ValueError, UnicodeError, RecursionError, TimeoutError):
@@ -85,7 +85,7 @@ def start(directory: Path, port=0, *, step_control=None, public_origin=None):
             if not body['token'].isascii() or not hmac.compare_digest(body['token'], step_control.token):
                 self.send_json(403, {'error': 'token_refused'})
                 return
-            status = step_control.decide(body['step_id'], body.get('decision', 'run'))
+            status = step_control.continue_step(body['step_id'])
             self.send_json(status, {'accepted': status == 200})
 
         def do_GET(self):
