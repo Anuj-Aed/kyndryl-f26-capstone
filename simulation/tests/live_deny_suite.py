@@ -14,6 +14,7 @@ import importlib
 import os
 import re
 import sys
+import time
 import unittest
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -42,6 +43,7 @@ INGRESS_PREFIX = "PortAuth ingress:"
 INGRESS_STATUS, INGRESS_REASON = "REFUSED", "ingress_refused"
 # PROVIDERS.md: `{}` and these outcomes mean "not resolved yet", which the decision-count delta settles.
 NON_FINAL_OUTCOMES = frozenset({"pending", "in_progress", "unknown"})
+DECISION_BUDGET_SECONDS = 10.0
 EXPORT_MATCH_FIELDS = ("status", "decision_id", "audit_record_id", "outcome")
 BUSINESS_FIELDS = SNAPSHOT_FIELDS - {"payment_decision_count"}
 FIXTURES = {fixture.name: fixture for fixture in DENY_FIXTURES}
@@ -127,8 +129,8 @@ def submit_fixture(context: LiveDenyContext, fixture: DenyFixture) -> None:
     ingress = fixture.name in INGRESS_ENFORCED
     row = {"scenario_id": SCENARIO, "checkpoint": fixture.name,
            "expected_status": INGRESS_STATUS if ingress else "DENY", "actual_status": "",
-           "expected_constraint": INGRESS_REASON if ingress else fixture.expected_error, "actual_constraint": "",
-           "passed": False, "failure": "", "decision_id": "", "audit_record_id": ""}
+           "expected_constraint": INGRESS_REASON if ingress else (fixture.expected_constraint or fixture.expected_error), "actual_constraint": "",
+           "decision_seconds": "", "passed": False, "failure": "", "decision_id": "", "audit_record_id": ""}
     try:
         _deny(context, fixture, ingress, row)
     except BaseException as exc:
@@ -160,23 +162,32 @@ def _deny(context: LiveDenyContext, fixture: DenyFixture, ingress: bool, row: di
                         checkpoint="pay", receiver=RECEIVER, idempotency_key=key)
     from portauth_chain.registration import register_fixture_prefixes
     fixture_root = binding["root"]
-    if name == "wrong_audience":
+    if name in {"wrong_audience", "wrong_vendor"}:
         from portauth_chain.issue_root import issue_request
         from portauth_chain.profiles import root_claims
         from simulation.clients import http_json
         claims = root_claims(context.ctx, now)
-        claims["aud"] = "urn:portauth:receiver:unknown"
+        if name == "wrong_audience":
+            claims["aud"] = "urn:portauth:receiver:unknown"
+        else:
+            vendor = next(item for item in claims["constraints"] if item.get("field") == "vendorRef")
+            vendor["allowed"] = ["V-OTHER"]
         root_status, issued = http_json(os.environ.get("PORTAUTH_ISSUER_URL", "http://127.0.0.1:3100") + "/credentials/issue",
             issue_request(claims), {"Authorization": "Bearer " + os.environ.get("PORTAUTH_ISSUER_KEY", "dev-issuer-key-change-me")})
         if root_status != 201:
-            raise IntegrationError("Wrong-audience issuer fixture could not be created")
+            raise IntegrationError("Issuer could not create the requested denial fixture")
         fixture_root = issued["credential"]
     fixture_chain = fixture.build(context.signers, context.ctx, now, fixture_root, bill_id=bill)
     register_fixture_prefixes(fixture_chain, environ=context.backend.env)
+    request_started = time.monotonic()
     status, body = backend.rpc(binding, "payments", "account.payment.register", "action_create_payments",
                                {"ids": [wizard[0]], "context": {"active_model": "account.move",
                                                                 "active_ids": [binding["bill_id"]]}},
                                fixture_chain, key)
+    elapsed = time.monotonic() - request_started
+    row["decision_seconds"] = round(elapsed, 3)
+    if elapsed > DECISION_BUDGET_SECONDS:
+        raise AssertionError(f"{name}: Controller-visible refusal exceeded {DECISION_BUDGET_SECONDS:g}s budget")
     if status in (200, 201):
         row["actual_status"] = f"HTTP_{status}"
         raise AssertionError(f"{name}: unexpected permit")
@@ -214,8 +225,9 @@ def _deny(context: LiveDenyContext, fixture: DenyFixture, ingress: bool, row: di
                    decision_id=result.decision_id, audit_record_id=result.audit_record_id)
         if result.status != "DENY":
             raise AssertionError(f"{name}: native verdict {result.status}, expected DENY")
-        if result.constraint != fixture.expected_error:
-            raise AssertionError(f"{name}: denied for {result.constraint!r}, expected {fixture.expected_error!r}")
+        expected_constraint = fixture.expected_constraint or fixture.expected_error
+        if result.constraint != expected_constraint:
+            raise AssertionError(f"{name}: denied for {result.constraint!r}, expected {expected_constraint!r}")
         if not result.decision_id or not result.audit_record_id:
             raise AssertionError(f"{name}: denial has no native decision and audit record")
         if result.outcome != "denied":
@@ -316,6 +328,9 @@ class LiveDenyFixtureTests(unittest.TestCase):
 
     def test_deny_wrong_audience(self):
         self.assert_denied("wrong_audience")
+
+    def test_deny_wrong_vendor(self):
+        self.assert_denied("wrong_vendor")
 
     def test_deny_broken_link(self):
         self.assert_denied("broken_link")

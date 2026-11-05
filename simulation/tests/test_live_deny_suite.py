@@ -330,7 +330,7 @@ class LiveDenySuiteTests(unittest.TestCase):
         live = suite.LiveDenyFixtureTests
         names = {name[len("test_deny_"):] for name in dir(live) if name.startswith("test_deny_")}
         self.assertEqual(names, {fixture.name for fixture in DENY_FIXTURES})
-        self.assertEqual(len(names), 13)
+        self.assertEqual(len(names), len(DENY_FIXTURES))
         live("test_every_deny_fixture_has_a_named_test").test_every_deny_fixture_has_a_named_test()
         for name in sorted(names):
             with self.subTest(name=name), patch.object(live, "assert_denied") as assert_denied:
@@ -455,7 +455,7 @@ class LiveDenySuiteTests(unittest.TestCase):
         summary = json.loads((self.directory / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual([s["scenario_id"] for s in summary["scenarios"]], ["DENY"])
         self.assertFalse(summary["scenarios"][0]["passed"], "two of thirteen fixtures cannot be a green deny suite")
-        self.assertIn("2/13", summary["scenarios"][0]["detail"])
+        self.assertIn("2/14", summary["scenarios"][0]["detail"])
         results = (self.directory / "results.csv").read_text(encoding="utf-8")
         self.assertIn(ENGINE, results)
         self.assertIn(INGRESS, results)

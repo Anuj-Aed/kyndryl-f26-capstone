@@ -8,6 +8,11 @@ from **Settings → Users & Companies → Users** before testing:
 - **PortAuth Business Approver** approves or rejects a pending business request.
 - **PortAuth Auditor** has read-only access to authorization and administrative
   history. Ordinary internal users cannot read the protected audit records.
+- **PortAuth Controller** can review the same evidence and start a human payment
+  follow-up after an agent denial. For the payment UAT, also give this user
+  Odoo's **Accounting / Billing** access so they can use the normal Register
+  Payment flow. Controllers cannot edit an agent decision or turn a denial into
+  an approval.
 
 System administrators retain access for installation and recovery.
 
@@ -65,3 +70,26 @@ records and verify the no-override and immutability rules. A production workflow
 that requests a business decision must create the pending approval record after
 its PortAuth preview; the offer demonstration records its equivalent human
 decision in the run event log and `offer-result.json`.
+
+## Six acceptance checks
+
+Configure role-separated users using `scripts/generate_uat_credentials.py` and
+`scripts/configure_uat_users.py`; the Caldwell database includes a
+`uat.controller` user. Authorization decisions appear under **PortAuth →
+Authorization decisions**. Open a decision's **Credential chain** tab to see
+the ordered signed chain. Controllers also have a **Controller resolutions**
+menu.
+
+| UAT check | How to demonstrate it | Evidence to inspect |
+| --- | --- | --- |
+| Issuance | Create and issue a root through Credential grants. | Active grant, issuer ID, credential ID, and issuance audit actor. The signed token is returned and stored in the grant. |
+| Happy path | Run automatic live S01: `python3 -m simulation.run --scenario S01 --run-id <fresh-id>`. | Four permitted actions commit through remittance without an approval pause. Open the resulting Odoo decisions and inspect their chains and outcomes. |
+| Refusal | Run `python3 -m simulation.tests.live_deny_suite --run-id <fresh-id>`, then scenarios S05 and S06 with distinct run IDs. | Native decisions expose the reason and engine audit ID. The suite checks wrong vendor, widening, and malformed-chain refusals; S05 covers the payment limit and S06 covers expiry. Each native decision response must finish within 10 seconds and protected payment state stays unchanged. |
+| Revoke | Run `python3 -m simulation.tests.live_security_suite`. | It revokes a root, submits a later action, and checks for a `credential_revoked` denial and signed engine audit. |
+| Resolve | As `uat.controller`, open a denied `vendor_payment:register` decision and select **Resolve as Controller**. Open the bill, create a payment through Odoo's ordinary accounting flow, return to the resolution, select the reconciled payment, and choose **Complete and link payment**. | Resolution records the Controller, original refusal, bill, payment, payment creator, and completion time. Another user's payment cannot be linked. The agent denial remains a denial. |
+| Export | Open a decision as an auditor or Controller and choose **Export auditor checklist**. | The JSON includes the ordered signed chain, identities, action/resource, verdict/reason, native audit ID, attempts, timestamps, and linked Controller resolution. The chain contains bearer credentials; keep the file private. |
+
+`bash scripts/test_odoo_module.sh` runs native Odoo coverage for the human
+resolution and checklist export. For the full live acceptance, use the
+integrated-stack steps in [simulation README](../simulation/README.md) and
+always choose fresh run IDs.

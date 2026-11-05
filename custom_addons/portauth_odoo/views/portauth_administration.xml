@@ -114,7 +114,7 @@
   <record id="decision_action" model="ir.actions.act_window"><field name="name">Authorization decisions</field><field name="res_model">portauth.decision</field><field name="view_mode">list,form</field></record>
   <record id="approval_action" model="ir.actions.act_window"><field name="name">Business approvals</field><field name="res_model">portauth.business.approval</field><field name="view_mode">list,form</field></record>
   <record id="admin_event_action" model="ir.actions.act_window"><field name="name">Administrative audit</field><field name="res_model">portauth.admin.event</field><field name="view_mode">list</field></record>
-  <menuitem id="portauth_menu" name="PortAuth" sequence="75" groups="portauth_odoo.group_portauth_auditor,portauth_odoo.group_portauth_credential_admin,portauth_odoo.group_portauth_approver,base.group_system"/>
+  <menuitem id="portauth_menu" name="PortAuth" sequence="75" groups="portauth_odoo.group_portauth_auditor,portauth_odoo.group_portauth_credential_admin,portauth_odoo.group_portauth_approver,portauth_odoo.group_portauth_controller,base.group_system"/>
   <menuitem id="credential_menu" name="Credential grants" parent="portauth_menu" action="credential_action" groups="portauth_odoo.group_portauth_credential_admin,base.group_system"/>
   <menuitem id="approval_menu" name="Business approvals" parent="portauth_menu" action="approval_action" groups="portauth_odoo.group_portauth_approver,base.group_system"/>
   <menuitem id="decision_menu" name="Authorization decisions" parent="portauth_menu" action="decision_action" groups="portauth_odoo.group_portauth_auditor,base.group_system"/>

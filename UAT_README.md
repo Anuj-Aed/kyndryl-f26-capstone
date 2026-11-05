@@ -17,7 +17,7 @@ This UAT covers:
 - understanding how an issued credential is stored and manually handed to an
   agent;
 - separating credential administrators, business approvers, auditors, and
-  ordinary users;
+  ordinary users, with a Controller role for refusal follow-up;
 - recording readable, immutable audit evidence;
 - preventing a human from overriding a technical PortAuth denial; and
 - walking through a two-company agent purchase in the guided demo.
@@ -73,8 +73,9 @@ the first request may have completed.
 
 ## Test accounts
 
-The same role accounts work on both Caldwell and Brenner. For this temporary
-UAT environment, each password is the same as its username.
+The first four role accounts work on both Caldwell and Brenner. The Controller
+account is Caldwell-only because it resolves buyer-side Odoo payment refusals.
+For this temporary UAT environment, each password is the same as its username.
 
 | Role | Username | Password | Intended access |
 | --- | --- | --- | --- |
@@ -82,6 +83,7 @@ UAT environment, each password is the same as its username.
 | Business approver | `uat.approver` | `uat.approver` | Approve or reject eligible business requests |
 | Auditor | `uat.auditor` | `uat.auditor` | Read authorization and administrative audit history |
 | Ordinary user | `uat.ordinary` | `uat.ordinary` | Confirm protected administration and audit features are unavailable |
+| Controller (Caldwell only) | `uat.controller` | `uat.controller` | Review evidence and perform a separately attributed human payment after an agent refusal |
 
 The guided demo's browser password prompt also uses
 `uat.approver` / `uat.approver`. This first prompt protects the demo page; it is
@@ -92,7 +94,7 @@ them elsewhere or share the URLs and credentials in a public document.
 
 ## Recommended test order
 
-Run the tests in this order:
+For the browser tasks, run the tests in this order:
 
 1. Credential lifecycle on Caldwell.
 2. Credential lifecycle on Brenner.
@@ -101,6 +103,63 @@ Run the tests in this order:
 5. Business approval, if a pending request exists.
 6. Guided demo.
 7. Cleanup and test report.
+
+## Six acceptance checks
+
+The following are the project acceptance checks for the authorization and audit
+workflow. They require the implementation on this branch to be deployed and
+the Controller role to be provisioned in Caldwell. The credential, approval,
+and audit browser walkthroughs above remain useful for usability checks.
+
+| # | Acceptance check | Pass when |
+| --- | --- | --- |
+| 1 | Issuance | Caldwell issues a root credential and returns a signed artifact with issuer and credential IDs. The actor and issue time appear in administrative audit. |
+| 2 | Happy path | The automatic S01 run commits the complete agent chain without a human decision. The Controller can find the committed authorization decisions in **PortAuth → Authorization decisions** and inspect the ordered chain. |
+| 3 | Refusal | The Controller can find and understand over-limit, wrong-vendor, widened-scope, and expired-credential refusals in the decision view. Each denial response is within the 10-second budget and leaves business state unchanged. |
+| 4 | Revoke | Revoking a root causes a later action to be refused because its parent is revoked. The refusal and native audit ID appear in the decision view. |
+| 5 | Resolve | The Controller starts from a refused payment, performs the payment through ordinary Odoo accounting under their own login, and links the actual reconciled payment to the refusal. The agent denial remains unchanged. |
+| 6 | Export | The Controller downloads a JSON audit checklist containing the chain, action, verdict/reason, native audit ID, attempts, timestamps, and any linked human resolution. |
+
+These checks are distinct from the **guided demo** below. The guided demo is a
+human-paced purchase walkthrough and intentionally asks for an approval; use
+the automatic S01 finance simulation for the zero-human-touch acceptance case.
+
+### Controller screens
+
+After this branch is deployed, assign the Caldwell user both **PortAuth
+Controller** and **Accounting / Billing** access. Open **PortAuth →
+Authorization decisions** to review agent actions and the ordered signed chain.
+On a denied payment decision, choose **Resolve as Controller**. The resolution
+opens its vendor bill; select Odoo's normal **Register Payment** action and
+complete the payment as the Controller. Return to **PortAuth → Controller
+resolutions**, select the created reconciled payment, then choose **Complete
+and link payment**. This records human follow-up; it does not rewrite the
+agent's denial.
+
+Choose **Export auditor checklist** from a decision to download the audit JSON.
+It contains the signed credential chain, which is bearer evidence. Keep the
+file private and remove it from any shared report.
+
+### Maintainer live acceptance
+
+From the repository checkout, install dependencies, start the integrated local
+stack, and source `.portauth/keys.env` and `.portauth/integration.env` as
+described in [simulation README](simulation/README.md). Then run:
+
+```bash
+python3 -m simulation.run --scenario S01 --run-id uat-happy-<unique-id>
+python3 -m simulation.tests.live_deny_suite --run-id uat-deny-<unique-id>
+python3 -m simulation.run --scenario S05 --run-id uat-overlimit-<unique-id>
+python3 -m simulation.run --scenario S06 --run-id uat-expired-<unique-id>
+python3 -m simulation.tests.live_security_suite
+bash scripts/test_odoo_module.sh
+```
+
+Use a different fresh ID for every simulation. The test suite checks real
+Odoo/PortAuth behavior and creates isolated demo records. `scripts/test_odoo_module.sh`
+also verifies that a Controller's payment is linked to its refusal and that the
+audit export includes the evidence checklist. Browser-only testers do not need
+to run these commands.
 
 ## Quick start: credential lifecycle
 
@@ -381,7 +440,7 @@ Before finishing:
 
 1. Revoke every credential you created.
 2. Confirm the revocation audit event exists.
-3. Log out of all four role sessions.
+3. Log out of all five role sessions (only four accounts are used on Brenner).
 4. Close browser windows containing credential details.
 5. Submit the completed checklist and defect reports.
 
@@ -391,7 +450,7 @@ retained as UAT evidence and cannot be deleted through normal role accounts.
 ## Automated hosted credential check (maintainers)
 
 The repository contains a live, repeatable Caldwell check. It logs in as all
-four roles, verifies role separation, creates and issues a temporary credential,
+five roles, verifies role separation, creates and issues a temporary credential,
 checks the auditor's evidence, and revokes the credential before finishing:
 
 ```bash
@@ -401,7 +460,7 @@ python3 -u scripts/run_hosted_credential_uat.py
 A successful run ends with:
 
 ```text
-RESULT Hosted credential UAT passed (12 assertions, live target, temporary credential revoked).
+RESULT Hosted credential UAT passed (controller role login verified; temporary credential revoked).
 ```
 
 This is a live integration test, not a mock. Run it only against the UAT site.

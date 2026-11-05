@@ -1,0 +1,78 @@
+import json
+
+from odoo import Command
+from odoo.exceptions import AccessError
+
+from .finance_common import FinanceCase
+
+
+class TestControllerUat(FinanceCase):
+    def setUp(self):
+        super().setUp()
+        groups = [self.env.ref("portauth_odoo.group_portauth_controller").id,
+                  self.env.ref("account.group_account_invoice").id]
+        self.controller = self.env["res.users"].create({
+            "name": "UAT Controller", "login": "uat-controller-" + self.__class__.__name__.lower(),
+            "group_ids": [Command.set(groups)],
+        })
+        self.bill = self.scenario.bill
+        self.bill.action_post()
+        self.refusal = self.env["portauth.decision"].create({
+            "name": "uat-refusal-" + self.__class__.__name__, "idempotency_key": "uat-key-" + self.__class__.__name__,
+            "presenter_id": "agent:uat-payments", "operation": "vendor_payment:register",
+            "resource": f"/vendor-bills/{self.bill.id}/payments", "request_fingerprint": "uat-fingerprint",
+            "chain_json": json.dumps(["signed-root", "procurement-child", "payments-child"]),
+            "issuers_json": json.dumps(["root", "procurement", "payments"]),
+            "permissions_json": json.dumps(["vendor_payment:register"]), "context_json": "{}",
+            "verdict": "deny", "failing_constraint": "amount", "engine_audit_id": "uat-deny-audit",
+            "engine_response_json": "{}", "final_outcome": "denied",
+        })
+
+    def test_controller_executes_human_payment_and_links_it_to_refusal(self):
+        action = self.refusal.with_user(self.controller).action_begin_controller_resolution()
+        self.assertEqual(action["res_model"], "account.move")
+        resolution = self.refusal.resolution_ids
+        self.assertEqual(len(resolution), 1)
+        self.assertEqual(resolution.controller_id, self.controller)
+
+        journal = self.env["account.journal"].browse(self.scenario.binding["journal_ids"]["BNK1"])
+        wizard = self.env["account.payment.register"].with_user(self.controller).with_context(
+            active_model="account.move", active_ids=self.bill.ids).create(
+                {"journal_id": journal.id, "amount": self.bill.amount_total})
+        wizard.action_create_payments()
+        payment = self.bill._get_reconciled_payments()[:1]
+        self.assertTrue(payment)
+        self.assertEqual(payment.create_uid, self.controller)
+
+        resolution.with_user(self.controller).write({"payment_id": payment.id})
+        resolution.with_user(self.controller).action_complete()
+        self.assertEqual(resolution.state, "completed")
+        self.assertEqual(resolution.refusal_id, self.refusal)
+        self.assertEqual(resolution.payment_id.create_uid, self.controller)
+        self.assertEqual(self.refusal.verdict, "deny")
+        exported = self.refusal.with_user(self.controller)._audit_package_record()
+        self.assertEqual(exported["credential_chain"], ["signed-root", "procurement-child", "payments-child"])
+        self.assertEqual(exported["controller_resolutions"][0]["payment_id"], payment.id)
+
+    def test_resolution_cannot_be_created_without_controller_or_refusal(self):
+        with self.assertRaises(AccessError):
+            self.env["portauth.controller.resolution"].with_user(self.billing_user).create({
+                "refusal_id": self.refusal.id, "bill_id": self.bill.id, "reason": "no controller"})
+        with self.assertRaises(AccessError):
+            self.refusal.with_user(self.billing_user).action_begin_controller_resolution()
+
+    def test_controller_cannot_mark_resolution_complete_without_validation(self):
+        self.refusal.with_user(self.controller).action_begin_controller_resolution()
+        resolution = self.refusal.resolution_ids
+        with self.assertRaises(AccessError):
+            resolution.with_user(self.controller).write({"state": "completed"})
+
+    def test_auditor_can_download_checklist_package(self):
+        action = self.refusal.with_user(self.controller).action_export_audit_package()
+        self.assertIn("/web/content/", action["url"])
+        attachment_id = int(action["url"].split("/web/content/")[1].split("?")[0])
+        attachment = self.env["ir.attachment"].browse(attachment_id)
+        payload = json.loads(attachment.raw)
+        self.assertEqual(payload["format"], "portauth-audit-checklist-v1")
+        self.assertEqual(payload["records"][0]["engine_audit_id"], "uat-deny-audit")
+        self.assertEqual(len(payload["records"][0]["credential_chain"]), 3)

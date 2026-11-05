@@ -141,7 +141,13 @@ class DenyFixtureTests(unittest.TestCase):
         for fixture in DENY_FIXTURES:
             with self.subTest(fixture=fixture.name):
                 chain = fixture.build(self.signers, DEMO_CONTEXT, NOW)
-                self.assertEqual(diagnose(chain, self.jwks, BUYER_AUDIENCE, NOW), fixture.expected_error)
+                if fixture.expected_constraint:
+                    self.assertIsNone(diagnose(chain, self.jwks, BUYER_AUDIENCE, NOW))
+                    root_vendor = next(c for c in decode_unverified(chain[0])["constraints"]
+                                       if c.get("field") == "vendorRef")
+                    self.assertNotIn("V-VENDOR", root_vendor["allowed"])
+                else:
+                    self.assertEqual(diagnose(chain, self.jwks, BUYER_AUDIENCE, NOW), fixture.expected_error)
 
     def test_deny_fixtures_build_on_a_live_root(self):
         live_root = sign({**decode_unverified(build_valid_chain(self.signers, DEMO_CONTEXT, NOW)[0]),
@@ -150,7 +156,13 @@ class DenyFixtureTests(unittest.TestCase):
             with self.subTest(fixture=fixture.name):
                 chain = fixture.build(self.signers, DEMO_CONTEXT, NOW, live_root)
                 self.assertEqual(chain[0] == live_root, fixture.name not in ROOT_MUTATING)
-                self.assertEqual(diagnose(chain, self.jwks, BUYER_AUDIENCE, NOW), fixture.expected_error)
+                if fixture.expected_constraint:
+                    self.assertIsNone(diagnose(chain, self.jwks, BUYER_AUDIENCE, NOW))
+                    root_vendor = next(c for c in decode_unverified(chain[0])["constraints"]
+                                       if c.get("field") == "vendorRef")
+                    self.assertNotIn("V-VENDOR", root_vendor["allowed"])
+                else:
+                    self.assertEqual(diagnose(chain, self.jwks, BUYER_AUDIENCE, NOW), fixture.expected_error)
 
     def test_oversized_exceeds_header_limit(self):
         oversized = next(f for f in DENY_FIXTURES if f.name == "oversized")

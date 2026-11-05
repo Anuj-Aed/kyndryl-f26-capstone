@@ -13,6 +13,7 @@ ROLE_LOGINS = {
     "credential_admin": "uat.credential.admin",
     "approver": "uat.approver",
     "auditor": "uat.auditor",
+    "controller": "uat.controller",
     "ordinary": "uat.ordinary",
 }
 

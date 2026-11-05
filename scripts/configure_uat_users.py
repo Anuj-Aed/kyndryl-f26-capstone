@@ -25,11 +25,14 @@ roles = {
     "auditor": f"{module}.group_portauth_auditor",
     "ordinary": "base.group_user",
 }
+if module == "portauth_odoo":
+    roles["controller"] = "portauth_odoo.group_portauth_controller"
 names = {
     "credential_admin": "UAT Credential Administrator",
     "approver": "UAT Business Approver",
     "auditor": "UAT Auditor",
     "ordinary": "UAT Ordinary User",
+    "controller": "UAT Controller",
 }
 for role, group_xml_id in roles.items():
     account = credentials["users"][role]
@@ -40,7 +43,8 @@ for role, group_xml_id in roles.items():
         "active": True,
         "share": False,
         "tz": "America/Chicago",
-        "group_ids": [Command.set([env.ref(group_xml_id).id])],  # noqa: F821
+        "group_ids": [Command.set([env.ref(group_xml_id).id] + (
+            [env.ref("account.group_account_invoice").id] if role == "controller" else []))],  # noqa: F821
     }
     user = env["res.users"].search([("login", "=", account["login"])], limit=1)  # noqa: F821
     if user:
@@ -49,4 +53,4 @@ for role, group_xml_id in roles.items():
         env["res.users"].create(values)  # noqa: F821
 
 env.cr.commit()  # noqa: F821
-print(f"Configured four role-separated UAT users for {module}.")
+print(f"Configured {len(roles)} role-separated UAT users for {module}.")

@@ -103,6 +103,7 @@ def main() -> int:
         "credential_admin": ("uat.credential.admin", "uat.credential.admin"),
         "approver": ("uat.approver", "uat.approver"),
         "auditor": ("uat.auditor", "uat.auditor"),
+        "controller": ("uat.controller", "uat.controller"),
         "ordinary": ("uat.ordinary", "uat.ordinary"),
     }
     sessions: dict[str, Session] = {}
@@ -204,7 +205,7 @@ def main() -> int:
             except UatFailure:
                 pass
 
-    print("RESULT Hosted credential UAT passed (12 assertions, live target, temporary credential revoked).")
+    print("RESULT Hosted credential UAT passed (controller role login verified; temporary credential revoked).")
     return 0
 
 

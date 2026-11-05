@@ -16,14 +16,23 @@ group_names = {
     "approver": f"{module}.group_portauth_approver",
     "auditor": f"{module}.group_portauth_auditor",
 }
+if module == "portauth_odoo":
+    group_names["controller"] = "portauth_odoo.group_portauth_controller"
 expected = {
     "credential_admin": {"credential_admin": True, "approver": False, "auditor": True},
     "approver": {"credential_admin": False, "approver": True, "auditor": True},
     "auditor": {"credential_admin": False, "approver": False, "auditor": True},
     "ordinary": {"credential_admin": False, "approver": False, "auditor": False},
 }
+if module == "portauth_odoo":
+    expected["controller"] = {"credential_admin": False, "approver": False,
+                               "auditor": True, "controller": True}
+    for role in ("credential_admin", "approver", "auditor", "ordinary"):
+        expected[role]["controller"] = False
 
 for role, account in credentials["users"].items():
+    if role == "controller" and module != "portauth_odoo":
+        continue
     user = env["res.users"].search([("login", "=", account["login"])], limit=1)  # noqa: F821
     if not user:
         raise AssertionError(f"missing UAT user: {role}")

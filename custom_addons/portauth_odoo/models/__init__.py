@@ -1,6 +1,7 @@
 from . import res_users
 from . import administration
 from . import evidence
+from . import controller
 from . import purchase_order_line
 from . import purchase_order
 from . import finance_scenario
