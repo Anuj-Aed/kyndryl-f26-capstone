@@ -71,6 +71,14 @@ class BrennerTests(unittest.TestCase):
                 self.assertEqual(body["status"], "ERROR" if status == 503 else "DENY")
                 self.assertEqual(snapshot(self.path, self.binding)["order_count"], 0)
 
+    def test_vendor_refusal_uses_native_snake_case_constraint_evidence(self):
+        self.verifier.return_value = AuthorizationResult(False, "audit-vendor", error="constraint_failed", response={
+            "constraint_results": [{"pass": False, "field": "vendorRef",
+                                    "expected": "V-OTHER", "actual": "V-VENDOR"}]})
+        status, result = self.receiver.handle("/order/check", self.body, self.chain, "vendor-preview")
+        self.assertEqual((status, result["status"], result["constraint"]), (403, "DENY", "vendorRef"))
+        self.assertEqual(snapshot(self.path, self.binding)["order_count"], 0)
+
     def test_delegated_identity_cannot_be_a_root(self):
         status, _ = self.accept(chain=self.chain[1:])
         self.assertEqual(status, 403)

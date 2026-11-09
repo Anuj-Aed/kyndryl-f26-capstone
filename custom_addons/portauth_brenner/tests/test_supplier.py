@@ -174,7 +174,7 @@ class TestSupplierOdoo(TransactionCase):
 
     def test_denied_preview_names_vendor_constraint(self):
         self.verifier.return_value = AuthorizationResult(False, 'vendor-denied', error='constraint_failed', response={
-            'constraintResults': [{'pass': False, 'field': 'vendorRef', 'expected': 'V-OTHER', 'actual': 'V-VENDOR'}]})
+            'constraint_results': [{'pass': False, 'field': 'vendorRef', 'expected': 'V-OTHER', 'actual': 'V-VENDOR'}]})
         status, result = self.receiver.handle('/order/check', self.body, self.chain, 'wrong-vendor-preview')
         self.assertEqual((status, result['status'], result['constraint']), (403, 'DENY', 'vendorRef'))
         self.assertEqual(self.order.state, 'draft')

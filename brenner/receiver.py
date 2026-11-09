@@ -105,9 +105,14 @@ class Receiver:
             audit_id = result.decision_id
             if not result.allowed:
                 reason = {"issuer_untrusted": "untrusted_issuer"}.get(result.error, result.error or "authorization_denied")
-                for constraint in result.response.get("constraintResults", []):
-                    if constraint.get("pass") is False and constraint.get("field") in {"vendorRef", "amount", "priceIncreasePct", "journalCode", "billId"}:
-                        reason = constraint["field"]
+                matched_constraint = False
+                for result_key in ("constraintResults", "constraint_results", "statefulResults", "stateful_results"):
+                    for constraint in result.response.get(result_key, []):
+                        if constraint.get("pass") is False and constraint.get("field") in {"vendorRef", "amount", "priceIncreasePct", "journalCode", "billId"}:
+                            reason = constraint["field"]
+                            matched_constraint = True
+                            break
+                    if matched_constraint:
                         break
                 unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}
                 return finish("ERROR" if unavailable else "DENY", reason, http=503 if unavailable else 403,
