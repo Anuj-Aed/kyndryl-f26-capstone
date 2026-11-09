@@ -126,7 +126,7 @@ class WBSBridge:
         if self.metadata is None:
             raise IntegrationError("WBS bridge requires successful preflight before use")
 
-    def prepare(self, request):
+    def prepare(self, request, root_credential=None):
         self._ready()
         required = {"namespace", "scenario", "order", "offer", "companies", "products", "journals", "bill", "policy"}
         if not isinstance(request, dict) or set(request) != required:
@@ -138,13 +138,15 @@ class WBSBridge:
         # Vendor needs record bindings to issue the root, never buyer API keys.
         public_buyer = {k: buyer[k] for k in ("namespace", "database", "po_ref", "po_id", "line_id", "bill_id",
                                              "original_product_id", "substitute_product_id", "journal_ids") if k in buyer}
-        supplier = self._call("vendor", "prepare", request, public_buyer, self.metadata["audiences"])
+        supplier = (self._call("vendor", "prepare", request, public_buyer, self.metadata["audiences"], root_credential)
+                    if root_credential else
+                    self._call("vendor", "prepare", request, public_buyer, self.metadata["audiences"]))
         if supplier.get("namespace") != request["namespace"]:
             raise IntegrationError("Vendor setup returned a different namespace")
         if (buyer.keys() & supplier.keys()) - {"namespace"}:
             raise IntegrationError("Vendor setup cannot replace buyer bindings")
         binding = {**buyer, **supplier}
-        validate_binding(binding, request, self.metadata["audiences"])
+        validate_binding(binding, request, self.metadata["audiences"], root_credential=root_credential)
         if request["scenario"]["credential_case"] == "unknown_issuer" and not binding.get("unknown_root"):
             raise IntegrationError("Vendor setup must supply the separate unknown-issuer root")
         return binding
@@ -245,6 +247,10 @@ def preflight() -> dict:
 
 def prepare(request: dict) -> dict:
     return _configured().prepare(request)
+
+
+def prepare_with_credential(request: dict, root_credential: str) -> dict:
+    return _configured().prepare(request, root_credential=root_credential)
 
 
 def vendor_request(action, binding, proposal, chain) -> dict:

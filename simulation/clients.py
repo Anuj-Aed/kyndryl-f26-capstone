@@ -50,7 +50,7 @@ class ActionResult:
 
 class Backend(Protocol):
     def preflight(self) -> dict: ...
-    def prepare(self, request: dict) -> dict: ...
+    def prepare(self, request: dict, root_credential: str | None = None) -> dict: ...
     def perform(self, checkpoint: str, binding: dict, proposal: dict, chain: list[str], key: str) -> ActionResult: ...
     def check_offer(self, receiver: str, binding: dict, proposal: dict, chain: list[str], key: str) -> ActionResult: ...
     def snapshot(self, binding: dict) -> dict: ...
@@ -141,7 +141,12 @@ class LiveBackend:
         except Exception:
             raise IntegrationError("Delegation registration failed; downstream actions stopped") from None
 
-    def prepare(self, request):
+    def prepare(self, request, root_credential=None):
+        if root_credential:
+            method = getattr(self.bridge, "prepare_with_credential", None)
+            if not callable(method):
+                raise IntegrationError("The configured bridge cannot use a tester-issued credential.")
+            return method(request, root_credential)
         return self.bridge.prepare(request)
 
     def rpc(self, binding, role, model, method, body, chain, key):

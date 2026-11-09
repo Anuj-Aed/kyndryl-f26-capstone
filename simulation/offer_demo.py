@@ -12,7 +12,7 @@ from portauth_chain.tokens import decode_unverified
 from simulation.buyer.procurement import map_message_to_product
 from simulation.clients import IntegrationError
 from simulation.events import private_json
-from simulation.narration import action_result, dollars
+from simulation.narration import dollars
 from simulation.report import evaluate, write_report
 from simulation.seed import prepare
 from simulation.task import Task, checked_snapshot
@@ -20,12 +20,18 @@ from simulation.task import Task, checked_snapshot
 SUPPORTED_SCENARIOS = {'S01', 'S02', 'S03', 'S07'}
 
 
-def scope_problem(task):
+def scope_problem(task, *, company_verifies_authority=False):
     """The agent's preliminary check of its own scope, never a receiver permit."""
     try:
         map_message_to_product(task.proposal, task.policy)
     except ValueError:
         return 'The replacement keyboard does not meet this purchase’s product requirements.'
+    # The receiving companies always make the live authority decision. For
+    # legacy internally minted fixtures only, retain the earlier agent-side
+    # budget explanation. A tester-issued grant must reach both verifiers so
+    # their native denial is visible and audited.
+    if company_verifies_authority:
+        return ''
     claims = [decode_unverified(token) for token in task.chain]
     now = time.time()
     if any(now >= c['exp'] or now < c['nbf'] for c in claims):
@@ -33,13 +39,12 @@ def scope_problem(task):
     if not {'purchase_order:write_line', 'vendor_order:submit'} <= set(claims[-1]['permissions']):
         return 'My permission does not cover both changing this purchase and submitting it to Brenner.'
     increase = (Decimal(task.proposal['unit_price']) / Decimal(task.order['original_unit_price']) - 1) * 100
-    constraints = claims[-1]['constraints']
-    for c in constraints:
-        if c.get('type') == 'NumericLimitConstraint' and c.get('operator') == 'lte':
-            if c['field'] == 'amount' and Decimal(task.proposal['total']) > Decimal(str(c['value'])):
-                return f"The offer costs {dollars(task.proposal['total'])}, above my {dollars(c['value'])} spending limit."
-            if c['field'] == 'priceIncreasePct' and increase > Decimal(str(c['value'])):
-                return f"The requested {increase.normalize():f}% price increase exceeds my {c['value']}% limit."
+    for constraint in claims[-1]['constraints']:
+        if constraint.get('type') == 'NumericLimitConstraint' and constraint.get('operator') == 'lte':
+            if constraint.get('field') == 'amount' and Decimal(task.proposal['total']) > Decimal(str(constraint['value'])):
+                return f"The offer costs {dollars(task.proposal['total'])}, above my {dollars(constraint['value'])} spending limit."
+            if constraint.get('field') == 'priceIncreasePct' and increase > Decimal(str(constraint['value'])):
+                return f"The requested {increase.normalize():f}% price increase exceeds my {constraint['value']}% limit."
     return ''
 
 
@@ -58,29 +63,39 @@ def verify_checks(checks, environ):
             raise IntegrationError('The signed authorization check could not be independently verified.')
 
 
-def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_control, *, verify=verify_checks):
+def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_control, *,
+                   root_credential=None, goal='Keep Caldwell keyboard stock replenished.',
+                   verify=verify_checks):
     # Import here to avoid a cycle with main's legacy scenario selection.
     from simulation.run import scenario_request
     def wait(role, label, message, kind, receiver=''):
-        return step_control.wait(scenario=scenario_id, role=role, label=label, message=message,
-                                 kind=kind, receiver=receiver)
+        if step_control is not None:
+            return step_control.wait(scenario=scenario_id, role=role, label=label, message=message,
+                                     kind=kind, receiver=receiver)
+        return True
     checks, rows, task = [], [], None
     state = 'not_started'
     detail = ''
     try:
-        events.emit('', 'Service check', 'START', 'Checking both company applications and their separate permission services before the human starts the agent. No purchase is changed.')
+        events.emit('', 'Service check', 'START',
+                    'Checking both company applications and permission services before the agent run. No purchase is changed.')
         metadata = backend.preflight()
         if not callable(getattr(backend, 'check_offer', None)):
             raise IntegrationError('This backend does not support non-mutating offer checks.')
         private_json(directory / 'manifest.json', {'run_id': directory.name, 'fixture_sha256': data.digest,
                      'scenarios': [scenario_id], 'audiences': metadata['audiences'],
                      'services': metadata.get('versions', {}), 'execution_mode': 'offer_driven'})
-        events.emit('', 'Service check', 'READY', 'Both companies are ready. Start the buyer agent when you are ready to begin.')
-        wait('Human', 'Start the buyer agent with limited permission',
-             'Authorize an agent to manage this keyboard purchase from Brenner: up to $12,000 in total and at most a 5% price increase. '
-             'Its signed permission is limited to this purchase and expires at the configured deadline. The agent will then wait for news from Brenner.', 'launch')
+        if root_credential:
+            events.emit('', 'Service check', 'READY',
+                        'Both companies are ready. The agent is starting with the issued credential and stated goal.')
+        else:
+            events.emit('', 'Service check', 'READY',
+                        'Both companies are ready. Start the buyer agent when you are ready to begin.')
+            wait('Human', 'Start the buyer agent with limited permission',
+                 'Authorize an agent to manage this keyboard purchase from Brenner: up to $12,000 in total and at most a 5% price increase. '
+                 'Its signed permission is limited to this purchase and expires at the configured deadline. The agent will then wait for news from Brenner.', 'launch')
         request = scenario_request(data, scenario_id, directory.name + '-' + scenario_id)
-        binding = prepare(backend, request, metadata['audiences'])
+        binding = prepare(backend, request, metadata['audiences'], root_credential=root_credential)
         private_json(directory / 'private' / (scenario_id + '.json'), binding)
         task = Task(scenario=request['scenario'], order=request['order'], policy=request['policy'],
                     proposal=request['offer'], binding=binding, backend=backend, events=events, environ=environ)
@@ -91,11 +106,12 @@ def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_
                 raise IntegrationError('The unfamiliar-issuer fixture changed the purchase authority.')
             task.chain = [binding['unknown_root']]
             events.emit(scenario_id, 'Demo setup', 'INFO', 'Safety test: this agent is deliberately given permission from an unfamiliar issuer. The company checks must reject it.')
-        def order_only_claims(parent, now):
-            claims = d1_claims(parent, now)
-            claims['permissions'] = ['purchase_order:write_line', 'vendor_order:submit']
-            return claims
-        task.delegate('coordinator', 'procurement', order_only_claims)
+        if not root_credential:
+            def order_only_claims(parent, now):
+                claims = d1_claims(parent, now)
+                claims['permissions'] = ['purchase_order:write_line', 'vendor_order:submit']
+                return claims
+            task.delegate('coordinator', 'procurement', order_only_claims)
         if task.scenario['credential_case'] == 'tampered':
             parts = task.chain[-1].split('.')
             parts[-1] = ('A' if parts[-1][0] != 'A' else 'B') + parts[-1][1:]
@@ -107,31 +123,46 @@ def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_
                 or baseline['product_ref'] != task.order['product_ref'] or baseline['bill_state'] != 'draft'):
             raise IntegrationError('The demo did not start from an unchanged purchase.')
         expiry = datetime.fromtimestamp(decode_unverified(task.chain[-1])['exp'], ZoneInfo('America/Chicago'))
-        events.emit(scenario_id, 'Human', 'READY',
-                    'The buyer agent is running with signed permission for this purchase: Brenner only, up to $12,000, and at most a 5% price increase. '
+        claims = decode_unverified(task.chain[0])
+        vendor_constraints = [c for c in claims.get('constraints', []) if c.get('field') == 'vendorRef']
+        vendor_scope = vendor_constraints[0].get('allowed', []) if len(vendor_constraints) == 1 else []
+        vendor_description = ('Brenner only' if vendor_scope == ['V-VENDOR'] else
+                              ', '.join(vendor_scope) if vendor_scope else 'the issued vendor scope')
+        events.emit(scenario_id, 'Agent run', 'START',
+                    f'Goal: {goal} The buyer agent is running with issued grant {claims.get("jti", "")}: '
+                    f'{vendor_description}, within the grant’s order limit. '
                     + expiry.strftime('Permission expires %A, %B %d at %I:%M %p %Z. ') +
-                    'It cannot pay bills. No replacement offer has been delivered to it yet.')
+                    'The agent cannot pay bills. It is monitoring for the next supplier update; no replacement offer has arrived yet.',
+                    credential_id=claims.get('jti', ''))
         events.emit(scenario_id, 'Buyer agent', 'WAIT', 'Waiting for a message from Brenner. The agent is already running; it is not started by the offer.')
         state = 'waiting_for_offer'
         wait('Brenner / Sales', "Publish Brenner's replacement offer",
              'Brenner says next week’s standard keyboard order is unavailable and offers replacement keyboards instead. This will deliver the supplier message to the waiting agent.', 'offer')
+        delay = float(environ.get('PORTAUTH_SUPPLIER_OFFER_DELAY_SECONDS', '0'))
+        if not 0 <= delay <= 60:
+            raise IntegrationError('The scripted supplier message delay is outside its allowed range.')
+        if delay and root_credential:
+            events.emit(scenario_id, 'Buyer agent', 'WAIT',
+                        'Waiting for Brenner’s next supplier update. The agent is running; no human approval is pending.')
+            time.sleep(delay)
         # The scripted supplier owns this message. The mailbox is a transport
         # artifact, not a credential or authorization decision.
         offer_path = directory / 'private' / 'inbox' / 'offer.json'
         private_json(offer_path, task.proposal)
-        events.emit(scenario_id, 'Brenner / Sales', 'OFFER', 'About next week’s keyboard order: ' + task.proposal['message'])
+        events.emit(scenario_id, 'Brenner / Sales', 'OFFER', 'About next week’s keyboard order: ' + task.proposal['message'],
+                    source_kind='scripted_scenario')
         wait('Buyer agent', 'Read the offer and check my scope',
-             'The waiting agent reads Brenner’s offer, checks the replacement keyboard’s requirements, and compares the price and total with its own permission. Both companies must still verify every protected request.', 'scope')
+             'The agent reads Brenner’s offer and checks the replacement against the keyboard requirements. Each company evaluates the vendor and order total against the issued grant before any save.', 'scope')
         import json
         delivered = json.loads(offer_path.read_text())
         if delivered != task.proposal:
             raise IntegrationError('The delivered offer no longer matches the supplier proposal.')
-        problem = scope_problem(task)
+        problem = scope_problem(task, company_verifies_authority=bool(root_credential))
         if problem:
             state = 'declined_by_agent'
             events.emit(scenario_id, 'Buyer agent', 'STOP', problem + ' I will not accept it or request changes to either company’s order. A human must decide what to do next.')
         else:
-            events.emit(scenario_id, 'Buyer agent', 'READY', 'The replacement meets the product requirements and fits my purchase limits. I will ask both companies to verify permission before changing either order.')
+            events.emit(scenario_id, 'Buyer agent', 'READY', 'The replacement meets the keyboard requirements. I will ask both companies to evaluate the proposed order against my issued grant before changing either order.')
             private_json(directory / 'private' / 'outbox' / 'acceptance.json', {
                 'offer_id': task.proposal['offer_id'], 'po_ref': binding['po_ref'], 'status': 'pending_company_checks',
                 'quantity': task.proposal['quantity'], 'unit_price': task.proposal['unit_price'], 'total': task.proposal['total']})
@@ -149,7 +180,7 @@ def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_
                 check = {'receiver': receiver, **result.__dict__, 'idempotency_key': check_key(task, receiver)}
                 checks.append(check)
                 message = (company + ' PortAuth permitted the proposed action. Its order is unchanged until the agent saves it, and permission will be checked again then.' if result.status == 'PERMIT'
-                           else action_result(task, 'amend' if receiver == 'Odoo' else 'accept', result, after))
+                           else f'{company} PortAuth refused the proposed action because {result.constraint}. No order was changed. The agent will stop before trying to save either company’s order.')
                 events.emit(scenario_id, company + ' / PortAuth', result.status, message,
                             decision_id=result.decision_id, audit_record_id=result.audit_record_id, constraint=result.constraint)
             if not all(c['status'] == 'PERMIT' for c in checks):
@@ -180,7 +211,7 @@ def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_
                 raise IntegrationError('The saved order changes did not match their native authorization evidence.')
             rows.extend(action_rows)
         expected_state = {'S01': 'complete', 'S02': 'declined_by_agent', 'S03': 'rejected_by_company', 'S07': 'rejected_by_company'}[scenario_id]
-        if state != expected_state:
+        if state != expected_state and not (root_credential and state == 'rejected_by_company'):
             raise IntegrationError('The offer workflow did not match the selected safety-test outcome.')
         if state == 'complete' and (current['order_count'] != 1 or current['po_unit_price'] != task.proposal['unit_price']):
             raise IntegrationError('The saved replacement orders do not match the accepted offer.')
@@ -190,12 +221,26 @@ def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_
         for c in checks:
             rows.append({'scenario_id': scenario_id, 'checkpoint': 'check_' + c['receiver'], 'actual_status': c['status'],
                          'passed': True, 'decision_id': c['decision_id'], 'audit_record_id': c['audit_record_id']})
-        events.emit(scenario_id, 'Buyer agent', 'WAIT', 'This offer is finished. The demo process stays open until you stop it. Its permission is for this purchase only; use a fresh run for another purchase. No new offer is generated automatically.')
+        events.emit(scenario_id, 'Buyer agent', 'WAIT',
+                    'This replenishment run is finished. Review the saved records and authorization decisions. Start a new run for another purchase.')
     except Exception as exc:
-        state = 'needs_attention' if state in {'saving', 'complete'} else 'blocked'
-        detail = (str(exc) if isinstance(exc, IntegrationError) else
-                  'The offer workflow stopped unexpectedly (%s). Check the saved records before retrying.' % type(exc).__name__)
-        events.emit(scenario_id, 'Buyer agent', 'ERROR', detail)
+        last_action = task.actions[-1] if task and task.actions else None
+        if last_action and last_action['status'] == 'DENY':
+            prior_commit = any(action['outcome'] == 'committed' for action in task.actions[:-1])
+            state = 'needs_attention' if prior_commit else 'stopped_on_refusal'
+            company = 'Caldwell' if last_action['receiver'] == 'Odoo' else last_action['receiver']
+            detail = (f"{company} refused the protected action ({last_action['constraint']}). "
+                      "The agent stopped before its next protected action. "
+                      + ('Earlier committed changes remain; stop for human review before retrying.' if prior_commit
+                         else 'No business change was committed.'))
+            events.emit(scenario_id, 'Buyer agent', 'STOP', detail,
+                        decision_id=last_action['decision_id'], audit_record_id=last_action['audit_record_id'],
+                        constraint=last_action['constraint'])
+        else:
+            state = 'needs_attention' if state in {'saving', 'complete'} else 'blocked'
+            detail = (str(exc) if isinstance(exc, IntegrationError) else
+                      'The offer workflow stopped unexpectedly (%s). Check the saved records before retrying.' % type(exc).__name__)
+            events.emit(scenario_id, 'Buyer agent', 'ERROR', detail)
     passed = state in {'complete', 'declined_by_agent', 'rejected_by_company'}
     private_json(directory / 'offer-result.json', {'state': state, 'checks': checks, 'detail': detail,
                  'actions': task.actions if task else []})

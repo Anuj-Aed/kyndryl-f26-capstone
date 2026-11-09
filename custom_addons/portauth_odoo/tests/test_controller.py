@@ -67,6 +67,41 @@ class TestControllerUat(FinanceCase):
         with self.assertRaises(AccessError):
             resolution.with_user(self.controller).write({"state": "completed"})
 
+    def test_controller_procurement_change_is_linked_without_changing_agent_refusal(self):
+        procurement_refusal = self.env["portauth.decision"].create({
+            "name": "uat-procurement-refusal-" + self.__class__.__name__,
+            "idempotency_key": "uat-procurement-key-" + self.__class__.__name__,
+            "presenter_id": "agent:buyer-procurement", "operation": "purchase_order:write_line",
+            "resource": "/purchase-orders/%s/lines/%s" % (self.scenario.po.name, self.scenario.line.id),
+            "request_fingerprint": "uat-procurement-fingerprint", "chain_json": json.dumps(["signed-root"]),
+            "issuers_json": json.dumps(["buyer-issuer"]),
+            "permissions_json": json.dumps(["purchase_order:write_line"]),
+            "context_json": json.dumps({"vendorRef": "V-VENDOR", "authorizationContext": {
+                "poId": self.scenario.po.name, "lineId": str(self.scenario.line.id)}}),
+            "verdict": "deny", "failing_constraint": "amount", "engine_audit_id": "uat-procurement-deny-audit",
+            "engine_response_json": "{}", "final_outcome": "denied",
+        })
+        with self.assertRaises(AccessError):
+            self.env["portauth.controller.procurement.resolution"].with_user(self.billing_user).create({
+                "refusal_id": procurement_refusal.id, "reason": "not a Controller"})
+
+        action = procurement_refusal.with_user(self.controller).action_begin_controller_resolution()
+        self.assertEqual(action["res_model"], "portauth.controller.procurement.resolution")
+        resolution = procurement_refusal.procurement_resolution_ids
+        self.assertEqual(resolution.controller_id, self.controller)
+        self.assertEqual(resolution.purchase_line_id, self.scenario.line)
+
+        self.scenario.line.with_user(self.controller).write({
+            "product_id": self.scenario.binding["substitute_product_id"], "price_unit": 52.45})
+        resolution.with_user(self.controller).action_complete()
+        self.assertEqual(resolution.state, "completed")
+        self.assertEqual(resolution.resulting_product_id.id, self.scenario.binding["substitute_product_id"])
+        self.assertEqual(resolution.refusal_id, procurement_refusal)
+        self.assertEqual(procurement_refusal.verdict, "deny")
+        exported = procurement_refusal.with_user(self.controller)._audit_package_record()
+        self.assertEqual(exported["controller_procurement_resolutions"][0]["login"], self.controller.login)
+        self.assertEqual(exported["controller_procurement_resolutions"][0]["resulting_unit_price"], 52.45)
+
     def test_auditor_can_download_checklist_package(self):
         action = self.refusal.with_user(self.controller).action_export_audit_package()
         self.assertIn("/web/content/", action["url"])

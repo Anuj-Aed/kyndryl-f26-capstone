@@ -32,6 +32,7 @@ class PortAuthFinanceScenario(models.Model):
     original_product_id = fields.Many2one("product.product")
     substitute_product_id = fields.Many2one("product.product")
     original_product_ref = fields.Char()
+    original_price = fields.Float()
     substitute_product_ref = fields.Char()
 
     def _require_admin(self):

@@ -4,16 +4,22 @@ For browser-based testing of the hosted Caldwell, Brenner, and guided-demo
 websites, start with [UAT_README.md](UAT_README.md). It contains the live URLs,
 role logins, exact test cases, expected results, cleanup, and defect template.
 
-## Hosted UAT and agents
+## Product goal and hosted UAT
 
-The hosted UAT is a prototype built with assistance from AI coding tools. Its
-guided purchase demo uses predefined agent roles and identities in code; it is
-a scripted walkthrough, not an autonomous agent platform. Odoo does not
-currently provide a browsable agent registry or wallet connection. A credential
-grant's **Agent ID** is the identity written into that credential, not an Odoo
-agent record or a delivery address. Issuing a grant stores its token in Odoo;
-it does not deliver the token to an agent. See the credential handoff section
-in [UAT_README.md](UAT_README.md) for the current manual process and limits.
+The product goal is for a business user to issue an agent a bounded credential,
+set an outcome such as **Keep keyboard stock replenished**, and let the agent
+handle routine exceptions automatically. See [the product goal and first-slice
+acceptance criteria](docs/product-goal.md) before changing the guided flow.
+
+The hosted implementation is still a prototype built with assistance from AI
+coding tools. The keyboard replenishment UAT path now starts from a grant issued
+in Caldwell Odoo and passes that exact grant to a deterministic Python agent
+runtime. Brenner supplies a visibly labeled scripted offer. The Controller can
+follow up on a denied procurement change under their own Odoo login. See
+[UAT_README.md](UAT_README.md) for the tester steps and the acceptance checks
+that still need a deployed run before they can be reported as passed. This
+slice is a single user-started scenario; it is not a continuous inventory
+monitor or a general-purpose autonomous agent.
 
 For the current interactive and agent-first offer simulation work on this branch,
 start with [README_HANDOFF.md](README_HANDOFF.md). It covers implementation status,

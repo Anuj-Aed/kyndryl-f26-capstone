@@ -4,7 +4,8 @@
     <field name="name">portauth.credential.list</field><field name="model">portauth.credential</field>
     <field name="arch" type="xml">
       <list delete="0" decoration-info="state == 'draft'" decoration-success="state == 'active'" decoration-warning="state == 'expired'" decoration-danger="state in ('revoked', 'error')">
-        <field name="name"/><field name="state" widget="badge"/><field name="handoff_state" widget="badge"/><field name="purpose"/><field name="agent_id"/>
+        <field name="name"/><field name="state" widget="badge"/><field name="handoff_state" widget="badge"/><field name="purpose"/>
+        <field name="vendor_ref" optional="hide"/><field name="maximum_amount" optional="hide"/>
         <field name="valid_until"/><field name="credential_id" optional="hide"/><field name="audience" optional="hide"/>
       </list>
     </field>
@@ -28,6 +29,7 @@
       <form delete="0">
         <header>
           <button name="action_issue" string="Issue credential now" type="object" class="btn-primary" invisible="state != 'draft'" confirm="Issue this credential with the displayed recipient, authority, and expiration?"/>
+          <button name="action_start_agent" string="Start replenishment agent" type="object" class="btn-primary" invisible="state != 'active' or purpose != 'keyboard_replenishment'" confirm="Start the agent using this issued grant and the replenishment goal?"/>
           <button name="action_reset_draft" string="Return to draft and correct" type="object" class="btn-primary" invisible="state != 'error' or credential_id"/>
           <button name="action_refresh_status" string="Refresh issuer status" type="object" class="btn-secondary" invisible="not credential_id or state == 'draft'"/>
           <button name="action_revoke" string="Revoke credential" type="object" class="btn-danger" invisible="state not in ('active', 'expired')" confirm="Revoke this credential? Existing protected requests will fail."/>
@@ -42,8 +44,11 @@
           <div class="alert alert-info" role="alert" invisible="state != 'draft'">
             <strong>Next action:</strong> Review the recipient, business purpose, and expiration below. Then select <strong>Issue credential now</strong> at the top.
           </div>
-          <div class="alert alert-success" role="alert" invisible="state != 'active'">
+          <div class="alert alert-success" role="alert" invisible="state != 'active' or purpose == 'keyboard_replenishment'">
             <strong>Issued, but not delivered.</strong> PortAuth accepted the credential and Odoo stored its token, but this project has no automatic agent-wallet connection. Open <strong>Agent handoff — manual</strong> below for the required next step.
+          </div>
+          <div class="alert alert-success" role="alert" invisible="state != 'active' or purpose != 'keyboard_replenishment'">
+            <strong>Grant issued and ready.</strong> Start the agent here. Odoo will pass the issued grant to the private runtime; the token will not be shown in the demo timeline.
           </div>
           <div class="alert alert-warning" role="alert" invisible="state != 'expired'">
             <strong>This credential has expired.</strong> It can no longer authorize requests. Revoke it for final closure, or create a new credential grant.
@@ -57,17 +62,25 @@
           <group string="1. Describe the credential">
             <field name="name" placeholder="Example: Procurement agent UAT grant"/>
             <field name="purpose" readonly="state != 'draft'"/>
+            <field name="agent_goal" readonly="state != 'draft'" invisible="purpose != 'keyboard_replenishment'"/>
           </group>
-          <group string="2. Choose who receives it and where it works">
-            <field name="agent_id" readonly="state != 'draft'" placeholder="Example: agent:procurement-001"/>
-            <field name="audience" readonly="state != 'draft' or purpose != 'custom'"/>
+          <group string="2. Agent and receiving systems" invisible="purpose == 'keyboard_replenishment'">
+            <field name="agent_id" readonly="state != 'draft'"/>
+            <field name="audience" readonly="state != 'draft'"/>
           </group>
-          <group string="3. Set the expiration and restrictions">
+          <group string="2. Replenishment limits" invisible="purpose != 'keyboard_replenishment'">
+            <field name="vendor_ref" readonly="state != 'draft'"/>
+            <field name="maximum_amount" readonly="state != 'draft'"/>
+          </group>
+          <div class="alert alert-info" role="alert" invisible="purpose != 'keyboard_replenishment'">
+            <strong>Agent and systems configured automatically:</strong> the Caldwell procurement agent and both Caldwell and Brenner permission services.
+          </div>
+          <group string="3. Set the expiration and additional restrictions">
             <field name="valid_until" readonly="state != 'draft'"/>
             <field name="restriction_mode" readonly="state != 'draft'"/>
           </group>
           <group string="Issued credential details" invisible="not credential_id">
-            <field name="handoff_state" widget="badge"/><field name="credential_id"/><field name="issuer_id"/><field name="issued_at"/><field name="revoked_at"/>
+            <field name="handoff_state" widget="badge"/><field name="credential_id"/><field name="issuer_id"/><field name="issued_at"/><field name="revoked_at"/><field name="last_run_id"/>
           </group>
           <notebook>
             <page string="Advanced technical details">
@@ -75,12 +88,12 @@
               <field name="constraints_json" readonly="state != 'draft'" invisible="restriction_mode != 'advanced'" placeholder="[]"/>
             </page>
             <page string="Problems and revocation"><field name="last_error"/><field name="revoke_reason" readonly="state == 'revoked'" placeholder="Reason required by your process before revoking"/></page>
-            <page string="Agent handoff — manual" groups="portauth_odoo.group_portauth_credential_admin" invisible="not credential_id">
+            <page string="Agent handoff — manual" groups="portauth_odoo.group_portauth_credential_admin" invisible="not credential_id or purpose == 'keyboard_replenishment'">
               <div class="alert alert-info" role="alert">
                 <strong>Where this goes:</strong> an operator must copy this token into the credential wallet or secret configuration of the software agent named above. The agent client then loads it into its credential chain and presents the encoded chain when requesting an action from the receiving system.
               </div>
               <div class="alert alert-warning" role="alert">
-                <strong>Not connected automatically.</strong> The agent ID is the credential subject, not a delivery address. Odoo has not sent this token anywhere, the guided demo does not consume this manually issued grant, and the agent still needs its separate application/API login.
+                <strong>Not connected automatically yet.</strong> This grant is not currently consumed by the guided demo. The agent still needs its separate application/API login.
               </div>
               <div class="alert alert-warning" role="alert"><strong>Sensitive bearer credential.</strong> Copy it only into the intended agent's secure configuration. Anyone holding it can exercise its granted authority until expiry or revocation.</div>
               <field name="credential_token" password="True"/>
@@ -108,9 +121,9 @@
   </record>
   <record id="admin_event_list" model="ir.ui.view">
     <field name="name">portauth.admin.event.list</field><field name="model">portauth.admin.event</field>
-    <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="create_date"/><field name="action"/><field name="actor_id"/><field name="credential_id"/><field name="approval_id"/><field name="detail"/></list></field>
+    <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="create_date"/><field name="action"/><field name="actor_id"/><field name="credential_id"/><field name="agent_run_id"/><field name="approval_id"/><field name="detail"/></list></field>
   </record>
-  <record id="credential_action" model="ir.actions.act_window"><field name="name">Credential grants</field><field name="res_model">portauth.credential</field><field name="view_mode">list,form</field><field name="context">{'default_purpose': 'procurement_coordination', 'default_permissions_text': 'purchase_order:write_line\nvendor_order:submit', 'default_restriction_mode': 'none'}</field><field name="help" type="html"><p class="o_view_nocontent_smiling_face">Create a credential grant</p><p>Choose a business purpose and credential subject, issue it, then manually place the token into that agent's wallet or secret configuration. Issuance alone does not deliver it.</p></field></record>
+  <record id="credential_action" model="ir.actions.act_window"><field name="name">Credential grants</field><field name="res_model">portauth.credential</field><field name="view_mode">list,form</field><field name="context">{'default_purpose': 'keyboard_replenishment', 'default_permissions_text': 'purchase_order:write_line\nvendor_order:submit', 'default_restriction_mode': 'none'}</field><field name="help" type="html"><p class="o_view_nocontent_smiling_face">Create a credential grant</p><p>Set the vendor, order limit, expiry, and replenishment goal. Issue the grant, then start the agent from the grant record.</p></field></record>
   <record id="decision_action" model="ir.actions.act_window"><field name="name">Authorization decisions</field><field name="res_model">portauth.decision</field><field name="view_mode">list,form</field></record>
   <record id="approval_action" model="ir.actions.act_window"><field name="name">Business approvals</field><field name="res_model">portauth.business.approval</field><field name="view_mode">list,form</field></record>
   <record id="admin_event_action" model="ir.actions.act_window"><field name="name">Administrative audit</field><field name="res_model">portauth.admin.event</field><field name="view_mode">list</field></record>

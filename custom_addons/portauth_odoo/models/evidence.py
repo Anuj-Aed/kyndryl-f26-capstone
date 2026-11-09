@@ -39,13 +39,31 @@ class PortAuthDecision(models.Model):
     business_result_json = fields.Text(string="Committed business result", readonly=True)
     attempt_ids = fields.One2many("portauth.attempt", "decision_id", readonly=True)
     resolution_ids = fields.One2many("portauth.controller.resolution", "refusal_id", readonly=True)
+    procurement_resolution_ids = fields.One2many(
+        "portauth.controller.procurement.resolution", "refusal_id", readonly=True)
 
     def action_begin_controller_resolution(self):
         self.ensure_one()
         if not self.env.user.has_group("portauth_odoo.group_portauth_controller"):
             raise AccessError("This workflow requires the PortAuth Controller role.")
-        if self.verdict != "deny" or self.operation != "vendor_payment:register":
-            raise AccessError("A Controller resolution can only start from a denied payment decision.")
+        if self.verdict != "deny":
+            raise AccessError("A Controller resolution can only start from a denied action.")
+        if self.operation == "purchase_order:write_line":
+            resolutions = self.env["portauth.controller.procurement.resolution"]
+            existing = resolutions.search([("refusal_id", "=", self.id)], limit=1)
+            if existing:
+                if existing.controller_id != self.env.user:
+                    raise AccessError("Another Controller already owns the follow-up for this refusal.")
+            else:
+                existing = resolutions.create({
+                    "refusal_id": self.id, "controller_id": self.env.user.id,
+                    "reason": "Human Controller follow-up after procurement authorization refusal",
+                })
+            return {"type": "ir.actions.act_window", "name": "Controller procurement resolution",
+                    "res_model": "portauth.controller.procurement.resolution", "res_id": existing.id,
+                    "view_mode": "form", "target": "current"}
+        if self.operation != "vendor_payment:register":
+            raise AccessError("This action type has no Controller follow-up workflow.")
         import re
         match = re.fullmatch(r"/vendor-bills/(\d+)/payments", self.resource or "")
         if not match:
@@ -113,6 +131,15 @@ class PortAuthDecision(models.Model):
                 "payment_created_by": r.payment_id.create_uid.login if r.payment_id else None,
                 "completed_at": fields.Datetime.to_string(r.completed_at) if r.completed_at else None,
             } for r in self.resolution_ids],
+            "controller_procurement_resolutions": [{
+                "controller": r.controller_id.name, "login": r.controller_id.login,
+                "state": r.state, "reason": r.reason,
+                "purchase_order": r.purchase_line_id.order_id.name,
+                "purchase_line_id": r.purchase_line_id.id,
+                "resulting_product": r.resulting_product_id.display_name if r.resulting_product_id else None,
+                "resulting_unit_price": r.resulting_unit_price if r.state == "completed" else None,
+                "completed_at": fields.Datetime.to_string(r.completed_at) if r.completed_at else None,
+            } for r in self.procurement_resolution_ids],
         }
 
     _idempotency_unique = models.Constraint(

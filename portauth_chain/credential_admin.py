@@ -54,11 +54,20 @@ def _post(base_url: str, path: str, payload: dict[str, Any], *, admin_key: str |
     return status, body
 
 
-def issue_credential(base_url: str, admin_key: str, *, agent_id: str, audience: str,
+def issue_credential(base_url: str, admin_key: str, *, agent_id: str, audience: str | list[str],
                      permissions: list[str], constraints: list[dict[str, Any]],
                      valid_until: datetime, opener: Callable[..., Any] = urlopen) -> dict[str, Any]:
+    if isinstance(audience, str):
+        audience_value = audience.strip()
+        valid_audience = bool(audience_value)
+    elif isinstance(audience, list):
+        audience_value = [item.strip() for item in audience if isinstance(item, str)]
+        valid_audience = (len(audience_value) == len(audience) and bool(audience_value)
+                          and len(audience_value) == len(set(audience_value)))
+    else:
+        audience_value, valid_audience = audience, False
     if (not admin_key or not isinstance(agent_id, str) or not agent_id.strip()
-            or not isinstance(audience, str) or not audience.strip()
+            or not valid_audience
             or not permissions or any(not isinstance(item, str) or not item.strip() for item in permissions)
             or any(not isinstance(item, dict) for item in constraints)
             or not isinstance(valid_until, datetime)):
@@ -66,7 +75,7 @@ def issue_credential(base_url: str, admin_key: str, *, agent_id: str, audience: 
     if valid_until.tzinfo is None:
         valid_until = valid_until.replace(tzinfo=timezone.utc)
     status, body = _post(base_url, "/credentials/issue", {
-        "agentId": agent_id.strip(), "audience": audience.strip(),
+        "agentId": agent_id.strip(), "audience": audience_value,
         "permissions": permissions, "constraints": constraints,
         "validUntil": valid_until.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
     }, admin_key=admin_key, opener=opener)

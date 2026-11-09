@@ -44,7 +44,8 @@ for role, group_xml_id in roles.items():
         "share": False,
         "tz": "America/Chicago",
         "group_ids": [Command.set([env.ref(group_xml_id).id] + (
-            [env.ref("account.group_account_invoice").id] if role == "controller" else []))],  # noqa: F821
+            [env.ref("account.group_account_invoice").id, env.ref("purchase.group_purchase_user").id]
+            if role == "controller" else []))],  # noqa: F821
     }
     user = env["res.users"].search([("login", "=", account["login"])], limit=1)  # noqa: F821
     if user:

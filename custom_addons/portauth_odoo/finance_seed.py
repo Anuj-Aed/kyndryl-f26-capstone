@@ -279,6 +279,7 @@ def create_scenario(env, request):
         "namespace": namespace, "po_id": order.id, "line_id": line.id, "bill_id": bill.id,
         "original_product_id": original.id, "substitute_product_id": substitute.id,
         "original_product_ref": plan["original"]["product_ref"],
+        "original_price": plan["original_price"],
         "substitute_product_ref": plan["substitute"]["product_ref"],
     })
     return {

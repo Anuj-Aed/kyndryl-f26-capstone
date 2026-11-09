@@ -1,4 +1,5 @@
 from datetime import timedelta
+import json
 from unittest.mock import patch
 
 from odoo import Command, fields
@@ -63,6 +64,78 @@ class TestPortAuthAdministration(TransactionCase):
             ["purchase_order:write_line", "vendor_order:submit"],
         )
         self.assertEqual(issue.call_args.kwargs["constraints"], [])
+
+    def test_keyboard_grant_uses_brenner_limit_and_both_receivers(self):
+        grant = self.env["portauth.credential"].create({
+            "name": "Keyboard replenishment UAT", "purpose": "keyboard_replenishment",
+            "agent_goal": "Keep Caldwell keyboard stock replenished.",
+            "maximum_amount": 12000, "restriction_mode": "none",
+            "valid_until": fields.Datetime.now() + timedelta(days=2),
+        })
+        issued = {
+            "credentialId": "urn:uuid:12345678-1234-4234-8234-123456789abc",
+            "credential": "header.payload.signature", "issuerId": "http://portauth-issuer:3100",
+            "validFrom": "2026-11-03T00:00:00Z", "validUntil": "2026-11-05T00:00:00Z",
+        }
+        with patch("odoo.addons.portauth_odoo.models.administration.issue_credential", return_value=issued) as issue:
+            grant.action_issue()
+        self.assertEqual(issue.call_args.kwargs["agent_id"], "agent:buyer-procurement")
+        self.assertEqual(issue.call_args.kwargs["audience"], [
+            "http://portauth-engine:3200", "http://brenner-engine:3200"])
+        self.assertEqual(issue.call_args.kwargs["constraints"], [
+            {"type": "EnumeratedListConstraint", "field": "vendorRef", "allowed": ["V-VENDOR"]},
+            {"type": "NumericLimitConstraint", "field": "amount", "operator": "lte",
+             "value": 12000.0, "currency": "USD"},
+        ])
+        self.assertEqual(grant.handoff_state, "agent_ready")
+
+    def test_start_agent_passes_the_issued_token_privately_and_records_run_id(self):
+        grant = self.env["portauth.credential"].create({
+            "name": "Keyboard runtime UAT", "purpose": "keyboard_replenishment",
+            "restriction_mode": "none", "valid_until": fields.Datetime.now() + timedelta(days=2),
+        })
+        issued = {
+            "credentialId": "urn:uuid:12345678-1234-4234-8234-123456789abc",
+            "credential": "header.payload.signature", "issuerId": "http://portauth-issuer:3100",
+            "validFrom": "2026-11-03T00:00:00Z", "validUntil": "2026-11-05T00:00:00Z",
+        }
+        with patch("odoo.addons.portauth_odoo.models.administration.issue_credential", return_value=issued):
+            grant.action_issue()
+
+        class Response:
+            status = 202
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self, _):
+                return b'{"accepted":true,"run_id":"uat-agent-test-run"}'
+
+        class Opener:
+            def open(self, request, timeout):
+                self.request, self.timeout = request, timeout
+                return Response()
+
+        opener = Opener()
+        with patch("odoo.addons.portauth_odoo.models.administration.introspect_credential",
+                   return_value={"active": True}), \
+             patch("odoo.addons.portauth_odoo.models.administration.urllib.request.build_opener",
+                   return_value=opener), \
+             patch.dict("os.environ", {
+                 "PORTAUTH_AGENT_RUNTIME_URL": "http://host.docker.internal:8765/start",
+                 "PORTAUTH_AGENT_RUNTIME_KEY": "x" * 48,
+                 "PORTAUTH_AGENT_RUNTIME_PUBLIC_URL": "https://demo.example.test",
+             }):
+            action = grant.action_start_agent()
+
+        self.assertEqual(action["url"], "https://demo.example.test")
+        self.assertEqual(opener.request.get_header("Authorization"), "Bearer " + "x" * 48)
+        self.assertEqual(json.loads(opener.request.data), {
+            "credential_id": issued["credentialId"], "credential": issued["credential"],
+            "goal": "Keep Caldwell keyboard stock replenished.",
+        })
+        self.assertEqual(grant.last_run_id, "uat-agent-test-run")
+        run_event = self.env["portauth.admin.event"].search([
+            ("credential_id", "=", grant.credential_id), ("action", "=", "agent_run")])
+        self.assertEqual(run_event.agent_run_id, "uat-agent-test-run")
 
     def test_human_approval_cannot_override_portauth_denial(self):
         denied = self.env["portauth.business.approval"].create({

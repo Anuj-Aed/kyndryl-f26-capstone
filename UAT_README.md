@@ -14,8 +14,8 @@ work outside their role?
 This UAT covers:
 
 - issuing, checking, and revoking PortAuth credentials;
-- understanding how an issued credential is stored and manually handed to an
-  agent;
+- issuing a tester-created replenishment grant and starting the agent with
+  that exact grant;
 - separating credential administrators, business approvers, auditors, and
   ordinary users, with a Controller role for refusal follow-up;
 - recording readable, immutable audit evidence;
@@ -46,8 +46,9 @@ has an additional browser password prompt. Use fictional UAT data only.
 - About 10–15 minutes for the credential checks and guided demo.
 
 You do not need Docker, AWS access, the AWS CLI, or a local code checkout.
-For a basic credential lifecycle test, you do not need to connect a real agent
-or copy the credential token.
+For the keyboard replenishment path, you issue the grant in Caldwell and start
+the agent from that credential record. You do not copy or paste the credential
+token.
 
 Important rules:
 
@@ -65,7 +66,7 @@ Important rules:
 | --- | --- | --- |
 | Caldwell Odoo | <https://caldwell.16-59-247-54.sslip.io> | Buyer-side credential, approval, and audit testing |
 | Brenner Odoo | <https://brenner.16-59-247-54.sslip.io> | Supplier-side credential, approval, and audit testing |
-| Guided demo | <https://demo.16-59-247-54.sslip.io> | Browser-controlled Caldwell × Brenner purchase walkthrough |
+| Replenishment run | <https://demo.16-59-247-54.sslip.io> | Read-only timeline for the agent started from a Caldwell grant |
 
 If a site does not load, record the URL, time, browser error, and whether the
 other two sites still work. Do not repeatedly submit an action after a timeout;
@@ -83,7 +84,7 @@ For this temporary UAT environment, each password is the same as its username.
 | Business approver | `uat.approver` | `uat.approver` | Approve or reject eligible business requests |
 | Auditor | `uat.auditor` | `uat.auditor` | Read authorization and administrative audit history |
 | Ordinary user | `uat.ordinary` | `uat.ordinary` | Confirm protected administration and audit features are unavailable |
-| Controller (Caldwell only) | `uat.controller` | `uat.controller` | Review evidence and perform a separately attributed human payment after an agent refusal |
+| Controller (Caldwell only) | `uat.controller` | `uat.controller` | Review evidence and perform separately attributed human follow-up after an agent refusal |
 
 The guided demo's browser password prompt also uses
 `uat.approver` / `uat.approver`. This first prompt protects the demo page; it is
@@ -117,25 +118,32 @@ and audit browser walkthroughs above remain useful for usability checks.
 | 2 | Happy path | The automatic S01 run commits the complete agent chain without a human decision. The Controller can find the committed authorization decisions in **PortAuth → Authorization decisions** and inspect the ordered chain. |
 | 3 | Refusal | The Controller can find and understand over-limit, wrong-vendor, widened-scope, and expired-credential refusals in the decision view. Each denial response is within the 10-second budget and leaves business state unchanged. |
 | 4 | Revoke | Revoking a root causes a later action to be refused because its parent is revoked. The refusal and native audit ID appear in the decision view. |
-| 5 | Resolve | The Controller starts from a refused payment, performs the payment through ordinary Odoo accounting under their own login, and links the actual reconciled payment to the refusal. The agent denial remains unchanged. |
+| 5 | Resolve | The Controller starts from a refused procurement action, makes a permitted order change under their own login, and links that change to the refusal. The agent denial remains unchanged. |
 | 6 | Export | The Controller downloads a JSON audit checklist containing the chain, action, verdict/reason, native audit ID, attempts, timestamps, and any linked human resolution. |
 
-These checks are distinct from the **guided demo** below. The guided demo pauses
-so a presenter can follow each stage. When both PortAuth services permit the
-replacement, the agent saves it automatically without a business approval. The
-step controls only advance the walkthrough; they do not grant permission.
+For checks 1–2, use **Test the replenishment goal with your own grant** below.
+The tester issues a goal and bounded credential; the agent then waits for the
+supplier update and handles routine replenishment automatically. No one has to
+predict or describe the exception, and no person approves each action. The
+browser run is a deterministic scenario, not a continuously monitoring
+inventory integration. Over-limit and wrong-vendor refusals can be created
+through the grant form. Revoke during the agent's supplier wait to test revoke.
+The browser date picker may not make an exact near-future expiry convenient;
+use the maintainer live expiry check for a reliable expiry-during-run case.
+Widened-scope refusal is covered by the live security suite. These are
+acceptance targets, not reported results until run against the deployed site.
 
 ### Controller screens
 
-After this branch is deployed, assign the Caldwell user both **PortAuth
-Controller** and **Accounting / Billing** access. Open **PortAuth →
-Authorization decisions** to review agent actions and the ordered signed chain.
-On a denied payment decision, choose **Resolve as Controller**. The resolution
-opens its vendor bill; select Odoo's normal **Register Payment** action and
-complete the payment as the Controller. Return to **PortAuth → Controller
-resolutions**, select the created reconciled payment, then choose **Complete
-and link payment**. This records human follow-up; it does not rewrite the
-agent's denial.
+After this branch is deployed, the Caldwell UAT Controller needs the
+**PortAuth Controller** and **Purchase / User** roles for procurement follow-up.
+Open **PortAuth → Authorization decisions** and select a denied
+`purchase_order:write_line` decision. Choose **Resolve as Controller**, then
+**Open purchase order**. Make an appropriate order change through normal Odoo
+controls while signed in as `uat.controller`, return to the resolution, and
+choose **Link my change to the refusal**. The original denial remains unchanged;
+the human edit is recorded as a separate action. The existing payment
+resolution workflow continues to use ordinary accounting permissions.
 
 Choose **Export auditor checklist** from a decision to download the audit JSON.
 It contains the signed credential chain, which is bearer evidence. Keep the
@@ -156,11 +164,82 @@ python3 -m simulation.tests.live_security_suite
 bash scripts/test_odoo_module.sh
 ```
 
+The hosted-agent start button uses the Caldwell grant and scripted supplier
+scenario. The runtime waits 20 seconds before delivering the supplier update,
+so a tester can revoke a grant while the agent is running. The live deny suite
+exercises widened-scope refusals and expiry; `scripts/test_odoo_module.sh`
+checks Controller resolution and the auditor export checklist. Use fresh run
+IDs and records for every execution. Revoke-during-run is verified through the
+browser workflow above.
+
 Use a different fresh ID for every simulation. The test suite checks real
 Odoo/PortAuth behavior and creates isolated demo records. `scripts/test_odoo_module.sh`
 also verifies that a Controller's payment is linked to its refusal and that the
 audit export includes the evidence checklist. Browser-only testers do not need
 to run these commands.
+
+## Test the replenishment goal with your own grant
+
+This is the intended UAT flow: the tester creates the grant from business
+requirements, starts the agent with it, then follows the run and audit evidence.
+
+1. Open Caldwell Odoo and sign in as `uat.credential.admin`.
+2. Open **PortAuth → Credential grants** and select **New**.
+3. Create a grant using the values supplied for the UAT run. For the standard
+   scenario use:
+   - **Credential name:** `Keyboard replenishment UAT <your initials>`
+   - **Business purpose:** `Replenish keyboard stock (Caldwell and Brenner)`
+   - **Allowed vendor:** `Brenner`
+   - **Maximum order total:** `12000` USD
+   - **Expiration:** a future date and time in the Odoo user's configured time zone
+   - **Agent goal:** `Keep Caldwell keyboard stock replenished.`
+4. Save the grant and confirm the Caldwell procurement agent and both
+   permission services are configured automatically. Review the vendor, total,
+   and expiry, then choose **Issue credential now**.
+5. Confirm the grant is **Active**, note its credential ID, then choose
+   **Start replenishment agent**. This starts one automatic run with the token
+   stored on this credential record. Do not copy the token.
+6. The guided demo opens. Confirm the run shows the same credential ID, the
+   replenishment goal, and a visibly labeled **SCRIPTED SCENARIO MESSAGE** from
+   Brenner. The agent should complete the S01 flow without per-action clicks or
+   a business approval.
+7. In Caldwell, open **PortAuth → Authorization decisions**. Find the decisions
+   whose idempotency key contains the run ID, and review each verdict, final
+   outcome, and native engine audit ID. Return to the credential's
+   **Administrative audit** events to find the **Agent run started** event and
+   its run ID.
+8. Revoke the test grant after the run, and confirm the decision/audit records
+   remain available.
+
+### Run a refusal case
+
+Use a new grant for each case so the resulting decisions are easy to identify.
+
+- **Over limit:** set **Maximum order total** to `5000` USD. The scripted
+  offer totals USD 5,245. Both companies should deny it for the amount limit;
+  neither order should change.
+- **Wrong vendor:** choose **Other vendor (wrong-vendor UAT case)**. The
+  scripted offer is from Brenner, outside that grant's vendor scope. Both
+  companies should deny it; neither order should change.
+- **Revoked while running:** create a normal Brenner grant and start the agent.
+  While the run says it is waiting for the next supplier update (about 20
+  seconds), return to Caldwell, revoke that credential, and refresh the run.
+  Both companies should refuse the protected action citing
+  `credential_revoked`; neither order should change.
+- **Expired while running:** use the maintainer expiry-during-run workflow
+  below. The browser date picker has minute-level precision and the agent's
+  supplier wait is short, so an ordinary future expiry may not overlap the
+  protected action.
+
+For each refusal, open **PortAuth → Authorization decisions** and verify the
+denial reason and native audit ID. A refusal is a successful safety outcome
+when the agent stops before either company saves the order.
+
+Expected for S01: both company permission services permit the authorized
+actions; the order changes without a human approval; the demo timeline shows
+the goal, grant ID, scripted supplier message, actions, and outcomes. If a
+service refuses an action, the agent must stop before its next protected action
+and display the refusal and native evidence reference.
 
 ## Quick start: credential lifecycle
 
@@ -186,84 +265,12 @@ to test its separate credential screen.
    the handoff status says **No longer usable**.
 7. Open **Audit events**. Confirm it shows issue, status check, and revocation.
 
-That completes the lifecycle test. You can stop here; token handoff is a
-separate, manual integration step described next.
-
-## Test 1 — issue and revoke a Caldwell credential
-
-Use this longer checklist if you need to record detailed expected results or
-test the page messages as well as the credential lifecycle. It covers the same
-actions as **Quick start** above.
-
-1. Open Caldwell and log in as `uat.credential.admin`.
-2. Open **PortAuth → Credential grants**.
-3. Select **New**.
-4. Enter these example values:
-   - **Credential name:** `UAT <your initials> <date>`
-   - **Business purpose:** `Procurement coordinator — update and submit orders`
-   - **Credential subject (agent ID):** `agent:uat-<your initials>-001`
-   - **Expiration:** two hours in the future
-   - **Restrictions:** `No additional restrictions`
-5. Save the record.
-6. Review the blue **Next action** message, then select
-   **Issue credential now** and confirm.
-
-Expected result:
-
-- the status becomes **Active**;
-- **Agent handoff** says **Manual handoff required**;
-- an issuer ID, credential ID, and issue time appear;
-- the **Agent handoff — manual** tab appears and clearly says that Odoo has not
-  delivered the token;
-- the **Audit events** button shows one issuance event; and
-- no error is displayed.
-
-### Where does the issued credential go?
-
-Issuing means PortAuth created and signed a credential, and Caldwell Odoo stored
-the bearer token in this grant record. It does **not** mean that the agent
-received it. **Credential subject (agent ID)** is the identity written into the
-credential; it is not an email address, mailbox, or wallet destination.
-
-The current UAT project has no automatic agent-wallet connection. To use this
-grant with a separately configured agent, an operator must:
-
-1. Open **Agent handoff — manual** while signed in as a credential administrator.
-2. Copy the token into the intended agent's credential wallet or secure
-   configuration. Do not put it in source code, a README, screenshots, chat, or
-   tickets.
-3. Configure the agent client to load the token into the credential chain it
-   presents to the receiving system. The client sends the encoded chain with a
-   protected request; the receiving system checks the credential before acting.
-4. Keep the agent's application/API login separate. The PortAuth credential is
-   not an Odoo username, password, or API key.
-
-These steps apply only if a compatible agent wallet/client has already been
-configured. The hosted UAT sites do not provide a wallet-import screen or a
-**Test with agent** button. The guided demo creates its own credentials and does
-not use a grant issued from **Credential grants**. For the basic lifecycle test,
-leave the token in Odoo; refresh issuer status and revoke the grant below.
-
-7. Select **Refresh issuer status**.
-
-Expected result: the credential remains **Active**, and another audit event is
-recorded.
-
-8. Open **Problems and revocation**, enter `UAT completed` as the revocation
-   reason, select **Revoke credential**, and confirm.
-
-Expected result:
-
-- the status becomes **Revoked**;
-- **Agent handoff** changes to **No longer usable**;
-- the page explains that the credential cannot be restored;
-- issue and revoke actions are no longer available; and
-- the audit history contains issuance, status-check, and revocation events with
-  the acting user and timestamps.
+That completes the standalone lifecycle test. For the product flow, use the
+replenishment test above so the issued grant is consumed by the agent.
 
 ## Test 2 — issue and revoke a Brenner credential
 
-Repeat Test 1 on Brenner using **Brenner → Credential grants** and these values:
+Use **Quick start** on Brenner with **Brenner → Credential grants** and these values:
 
 - **Credential name:** `Brenner UAT <your initials> <date>`
 - **Business purpose:** `Supplier order agent — review and accept orders`
@@ -274,9 +281,9 @@ Repeat Test 1 on Brenner using **Brenner → Credential grants** and these value
 The expected Active, audit, refresh, and Revoked behavior is the same as
 Caldwell.
 
-The same manual handoff rules apply on Brenner. Issuing stores the token in
-Brenner Odoo; it does not deliver it to the named agent. The current guided demo
-does not consume this manually issued credential.
+This Brenner-only grant tests credential lifecycle on the supplier site. It is
+not used by the Caldwell buyer run; that run uses a Caldwell grant addressed to
+both permission services.
 
 ## Test 3 — role separation
 
@@ -345,32 +352,29 @@ For a **Deny** or **Error** request, expected result:
 - the page explains that a human cannot override PortAuth; and
 - rejection remains available.
 
-## Test 5 — guided two-company demo
+## Test 5 — automatic two-company replenishment run
 
 1. Open the guided demo URL.
 2. At the browser password prompt, enter
    `uat.approver` / `uat.approver`.
-3. Read the **Your turn** panel before each action.
-4. Select **Run next step** to advance exactly one stage.
-5. Run the two company permission checks. If both permit, the agent proceeds to
-   update both orders automatically. If either denies, the agent stops and the
-   orders remain unchanged. There is no business approval prompt.
+3. Follow **Test the replenishment goal with your own grant** above to create
+   and issue the tester grant and start the run from Caldwell.
+4. Observe the automatic timeline. There are no per-action step buttons and no
+   human approval gate for an action both companies permit.
 
 The successful walkthrough should show this sequence:
 
-1. A human starts a purchase agent with limited authority.
+1. A human issues a scoped replenishment grant and starts the agent with the
+   goal “Keep Caldwell keyboard stock replenished.”
 2. The agent waits for Brenner's replacement-keyboard offer.
-3. The agent checks that the offer is within its own scope.
-4. The agent prepares a conditional acceptance without saving either order.
-5. Caldwell independently asks Caldwell PortAuth for a technical decision.
-6. Brenner independently asks Brenner PortAuth for a technical decision.
-7. If both checks permit the request, the agent proceeds automatically.
-8. Both companies recheck authority and save their matching order updates.
+3. The agent checks the offer against keyboard requirements.
+4. Caldwell independently asks Caldwell PortAuth for a technical decision.
+5. Brenner independently asks Brenner PortAuth for a technical decision.
+6. If both companies permit the request, the agent proceeds automatically and
+   both companies save matching order updates.
 
 Expected result:
 
-- each click advances the walkthrough but does not approve or authorize an
-  action;
 - if either company blocks the request, the agent stops before either write;
 - if both companies allow it, the agent saves both updates without waiting for
   human approval;
@@ -388,19 +392,20 @@ A UAT run passes only when all applicable statements are true:
 - [ ] Each role can log in.
 - [ ] Credential administrators can issue and revoke credentials.
 - [ ] Issued credentials show Active status and issuer confirmation.
-- [ ] Active credentials clearly show **Manual handoff required**.
-- [ ] Testers understand that issuing stores the token in Odoo but does not
-      deliver it to an agent.
-- [ ] Testers understand that the guided demo uses its own credentials, not a
-      manually issued grant.
+- [ ] The keyboard replenishment grant shows Brenner, USD 12,000, and the
+      tester's chosen expiry before it is issued.
+- [ ] The started run shows the credential ID from the grant record.
+- [ ] The agent starts from the goal without the tester having to predict or
+      describe the supplier exception.
+- [ ] No token is copied into the timeline, screenshots, or shared notes.
 - [ ] Completed test credentials are revoked.
 - [ ] Approvers cannot issue credentials.
 - [ ] Auditors can read but cannot change audit evidence.
 - [ ] Ordinary users cannot access protected administration or audit data.
 - [ ] A human cannot approve a PortAuth Deny or Error.
 - [ ] Every lifecycle and business decision identifies its actor and time.
-- [ ] The guided demo clearly shows that both company permission checks are
-      required and the agent proceeds automatically after both allow.
+- [ ] The agent proceeds automatically after both company permission checks
+      allow, without a human approval step.
 - [ ] No sensitive credential token appears in shared evidence.
 
 ## Reporting a problem

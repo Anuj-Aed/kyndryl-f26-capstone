@@ -100,7 +100,8 @@ def run(data, selected, directory, backend, events, environ, pace=0, step_contro
         events.emit(scenario_id, "Scenario", "START", data.scenarios[scenario_id]["description"])
         request = scenario_request(data, scenario_id, f"{directory.name}-{scenario_id}")
         scenario, order, quote = request["scenario"], request["order"], dict(request["offer"])
-        events.emit(scenario_id, "Brenner / Sales", "OFFER", quote["message"])
+        events.emit(scenario_id, "Brenner / Sales", "OFFER", quote["message"],
+                    source_kind="scripted_scenario")
         task = None
         detail = ""
         scenario_rows = []

@@ -65,7 +65,20 @@ class PurchaseOrderLine(models.Model):
                 or (product.company_id and product.company_id != order.company_id)):
             refuse("unsupported_product")
         try:
-            baseline = baseline_from_chain(headers.chain)
+            try:
+                baseline = baseline_from_chain(headers.chain)
+            except ProfileError:
+                # A keyboard-replenishment grant carries business limits but
+                # is issued before an isolated run order exists. Resolve its
+                # immutable original price from the administrator-seeded run
+                # record; never infer it from an agent-editable PO line.
+                scenario = self.env["portauth.finance.scenario"].sudo().search(
+                    [("line_id", "=", self.id)], limit=1)
+                if not scenario or scenario.original_price <= 0:
+                    raise
+                from portauth_chain.po_context import Baseline
+                baseline = Baseline(order.name, str(self.id), scenario.original_price,
+                                    order.currency_id.name)
             price = number(vals.get("price_unit", self.price_unit))
             increase = price_increase_pct(price, baseline.original_price)
             amount = self._portauth_projected_total(price, product)

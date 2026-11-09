@@ -1,14 +1,15 @@
-# Teammate handoff: interactive, offer-driven simulation
+# Historical implementation handoff: offer-driven simulation
 
-Branch: **`codex/offer-driven-simulation-handoff`**
+This document describes the earlier interactive offer-driven prototype. Its
+branch name, step-by-step UI, and credential-flow notes are historical. The
+current tester workflow is in [UAT_README.md](UAT_README.md); the product intent
+and first-slice boundaries are in [docs/product-goal.md](docs/product-goal.md).
 
-This branch contains the local Brenner Odoo prototype, the original interactive
-step-by-step mode, human-friendly messages, and a new offer-driven walkthrough.
-The changes are locally tested and ready for teammate review. They have not
-been merged into `main`; hosted CI for this branch has not been verified.
-
-This is the current handoff status. Older submission/progress entries in the
-root README are historical and do not describe all the work on this branch.
+In the current UAT slice, a Caldwell credential administrator issues the
+replenishment grant and starts the automatic run from that credential record.
+The run uses the issued grant. Testers do not advance each action or approve an
+action that PortAuth permits. See the current UAT guide before using the
+historical setup details below.
 
 ## What is implemented
 
