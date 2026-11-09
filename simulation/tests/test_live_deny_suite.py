@@ -142,9 +142,9 @@ class LiveDenySuiteTests(unittest.TestCase):
         return [json.loads(line) for line in (self.directory / "events.jsonl").read_text(encoding="utf-8").splitlines()]
 
     def test_fixture_key_follows_the_simulation_key_convention(self):
-        import hashlib
-        expected = "sim:" + hashlib.sha256(b"run-1-DENY:Odoo:deny:expired").hexdigest()[:40]
-        self.assertEqual(suite.deny_key("run-1-DENY", "expired"), expected)
+        expected = "sim:run-1-DENY:deny:expired:"
+        self.assertTrue(suite.deny_key("run-1-DENY", "expired").startswith(expected))
+        self.assertLessEqual(len(suite.deny_key("run-1-DENY", "expired")), 128)
 
     def test_engine_fixture_passes_with_expected_reason_and_unchanged_state(self):
         self.submit(ENGINE)

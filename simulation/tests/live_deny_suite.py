@@ -50,7 +50,9 @@ FIXTURES = {fixture.name: fixture for fixture in DENY_FIXTURES}
 
 
 def deny_key(namespace: str, fixture_name: str) -> str:
-    return "sim:" + hashlib.sha256(f"{namespace}:{RECEIVER}:deny:{fixture_name}".encode()).hexdigest()[:40]
+    # Keep the suite run searchable in the Odoo authorization-decision view.
+    suffix = hashlib.sha256(f"{namespace}:{RECEIVER}:deny:{fixture_name}".encode()).hexdigest()[:12]
+    return f"sim:{namespace}:deny:{fixture_name}:{suffix}"
 
 
 @dataclass

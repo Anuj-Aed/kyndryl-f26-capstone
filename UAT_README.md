@@ -130,8 +130,9 @@ inventory integration. Over-limit and wrong-vendor refusals can be created
 through the grant form. Revoke during the agent's supplier wait to test revoke.
 The browser date picker may not make an exact near-future expiry convenient;
 use the maintainer live expiry check for a reliable expiry-during-run case.
-Widened-scope refusal is covered by the live security suite. These are
-acceptance targets, not reported results until run against the deployed site.
+Widened-scope and expiry refusals are covered by the live deny/security suites.
+Those suite decisions include their run ID in the key so the Controller can
+search for them in the same decision view.
 
 ### Controller screens
 
