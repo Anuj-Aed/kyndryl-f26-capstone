@@ -42,7 +42,7 @@
             </button>
           </div>
           <div class="alert alert-info" role="alert" invisible="state != 'draft'">
-            <strong>Next action:</strong> Review the recipient, business purpose, and expiration below. Then select <strong>Issue credential now</strong> at the top.
+            <strong>Next action:</strong> Choose a business purpose, enter the grant scope and expiration, then review the details before selecting <strong>Issue credential now</strong>.
           </div>
           <div class="alert alert-success" role="alert" invisible="state != 'active' or purpose == 'keyboard_replenishment'">
             <strong>Issued, but not delivered.</strong> PortAuth accepted the credential and Odoo stored its token, but this project has no automatic agent-wallet connection. Open <strong>Agent handoff — manual</strong> below for the required next step.
@@ -64,11 +64,11 @@
             <field name="purpose" readonly="state != 'draft'"/>
             <field name="agent_goal" readonly="state != 'draft'" invisible="purpose != 'keyboard_replenishment'"/>
           </group>
-          <group string="2. Agent and receiving systems" invisible="purpose == 'keyboard_replenishment'">
+          <group string="2. Agent and receiving systems" invisible="not purpose or purpose == 'keyboard_replenishment'">
             <field name="agent_id" readonly="state != 'draft'"/>
             <field name="audience" readonly="state != 'draft'"/>
           </group>
-          <group string="2. Replenishment limits" invisible="purpose != 'keyboard_replenishment'">
+          <group string="2. Replenishment limits" invisible="not purpose or purpose != 'keyboard_replenishment'">
             <field name="vendor_ref" readonly="state != 'draft'"/>
             <field name="maximum_amount" readonly="state != 'draft'"/>
           </group>
@@ -127,7 +127,7 @@
     <field name="name">portauth.admin.event.list</field><field name="model">portauth.admin.event</field>
     <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="create_date"/><field name="action"/><field name="actor_id"/><field name="credential_id"/><field name="agent_run_id"/><field name="approval_id"/><field name="detail"/></list></field>
   </record>
-  <record id="credential_action" model="ir.actions.act_window"><field name="name">Credential grants</field><field name="res_model">portauth.credential</field><field name="view_mode">list,form</field><field name="context">{'default_purpose': 'keyboard_replenishment', 'default_permissions_text': 'purchase_order:write_line\nvendor_order:submit', 'default_restriction_mode': 'none'}</field><field name="help" type="html"><p class="o_view_nocontent_smiling_face">Create a credential grant</p><p>Set the vendor, order limit, expiry, and replenishment goal. Issue the grant, then start the agent from the grant record.</p></field></record>
+  <record id="credential_action" model="ir.actions.act_window"><field name="name">Credential grants</field><field name="res_model">portauth.credential</field><field name="view_mode">list,form</field><field name="context">{'default_name': False, 'default_purpose': False, 'default_agent_goal': False, 'default_agent_id': False, 'default_audience': False, 'default_vendor_ref': False, 'default_maximum_amount': False, 'default_permissions_text': False, 'default_restriction_mode': False, 'default_constraints_json': False}</field><field name="help" type="html"><p class="o_view_nocontent_smiling_face">Create a credential grant</p><p>Choose a business purpose, then enter its scope and expiry. Issue the grant when it is ready.</p></field></record>
   <record id="decision_action" model="ir.actions.act_window"><field name="name">Authorization decisions</field><field name="res_model">portauth.decision</field><field name="view_mode">list,form</field></record>
   <record id="approval_action" model="ir.actions.act_window"><field name="name">Business approvals</field><field name="res_model">portauth.business.approval</field><field name="view_mode">list,form</field></record>
   <record id="admin_event_action" model="ir.actions.act_window"><field name="name">Administrative audit</field><field name="res_model">portauth.admin.event</field><field name="view_mode">list</field></record>

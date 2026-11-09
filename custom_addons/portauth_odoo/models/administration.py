@@ -147,9 +147,16 @@ class PortAuthCredential(models.Model):
 
     @api.onchange("purpose")
     def _onchange_purpose(self):
+        self.agent_id = False
+        self.audience = False
+        self.permissions_text = False
+        self.restriction_mode = False
+        self.constraints_json = False
         permissions = self.PURPOSE_PERMISSIONS.get(self.purpose)
         if permissions:
             self.permissions_text = permissions
+            self.restriction_mode = "none"
+            self.constraints_json = "[]"
             if self.purpose == "keyboard_replenishment":
                 self.audience = self.REPLENISHMENT_AUDIENCE
                 self.agent_id = "agent:buyer-procurement"
