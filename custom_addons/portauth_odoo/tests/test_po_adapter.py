@@ -273,6 +273,19 @@ class TestPOLineAdapter(IngressCase):
         self.assertEqual(response.status_code, 403)
         self.assert_price(50)
 
+    def test_offer_check_names_failed_vendor_constraint(self):
+        denied = AuthorizationResult(False, "audit-vendor", error="constraint_failed", response={
+            "constraintResults": [{"pass": False, "field": "vendorRef",
+                                   "expected": "V-VENDOR", "actual": "V-OTHER"}]})
+        with patch.object(guard, "authorize", return_value=denied):
+            response = self.call(self.agent_key, "purchase.order.line", "check_offer", {
+                "ids": [self.line.id], "vals": {"price_unit": 52.45}},
+                chain=self.valid_chain(), key="offer-preview-wrong-vendor")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "DENY")
+        self.assertEqual(response.json()["constraint"], "vendorRef")
+        self.assert_price(50)
+
     def test_offer_check_requires_authentication_and_valid_headers(self):
         response = self.call(self.agent_key, "purchase.order.line", "check_offer", {
             "ids": [self.line.id], "vals": {"price_unit": 52.45}})

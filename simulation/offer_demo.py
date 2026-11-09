@@ -54,6 +54,36 @@ def check_key(task, receiver):
     return f'offer-check:{run_id}:{receiver.lower()}:{suffix}'
 
 
+def refusal_explanation(task, reason):
+    """Translate native policy reason codes into the purchase context a reviewer sees."""
+    if reason == 'vendorRef':
+        roots = decode_unverified(task.chain[0])
+        constraints = [c for c in roots.get('constraints', []) if c.get('field') == 'vendorRef']
+        allowed = constraints[0].get('allowed', []) if len(constraints) == 1 else []
+        vendor = 'Brenner' if task.proposal.get('supplier_id') == 'BRENNER' else str(task.proposal.get('supplier_id', 'the offered supplier'))
+        scope = ', '.join('Brenner' if item == 'V-VENDOR' else item for item in allowed) or 'the grant’s allowed vendor'
+        return f'{vendor} is outside the grant’s allowed vendor scope ({scope} only).'
+    if reason == 'amount':
+        roots = decode_unverified(task.chain[0])
+        limits = [c for c in roots.get('constraints', []) if c.get('field') == 'amount' and c.get('operator') == 'lte']
+        if len(limits) == 1:
+            return f"The proposed total of {dollars(task.proposal['total'])} exceeds the grant’s {dollars(limits[0]['value'])} order limit."
+        return 'The proposed order total is outside the grant’s spending limit.'
+    if reason == 'priceIncreasePct':
+        return 'The offered price increase is outside the grant’s allowed limit.'
+    if reason == 'credential_revoked':
+        return 'The issued credential has been revoked.'
+    if reason == 'credential_expired':
+        return 'The issued credential has expired.'
+    if reason == 'delegation_widened':
+        return 'The presented permission asks for authority beyond its parent credential.'
+    if reason == 'untrusted_issuer':
+        return 'The receiving company does not trust the credential issuer.'
+    if reason == 'constraint_failed':
+        return 'The offer does not meet one or more restrictions in the issued grant.'
+    return f'The authorization check failed ({reason}).'
+
+
 def verify_checks(checks, environ):
     """Re-read the real engines' signed audit proofs, never infer a permit locally."""
     engines = {'Odoo': environ.get('PORTAUTH_ENGINE_URL', 'http://127.0.0.1:3200'),
@@ -182,9 +212,10 @@ def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_
                 check = {'receiver': receiver, **result.__dict__, 'idempotency_key': check_key(task, receiver)}
                 checks.append(check)
                 message = (company + ' PortAuth permitted the proposed action. Its order is unchanged until the agent saves it, and permission will be checked again then.' if result.status == 'PERMIT'
-                           else f'{company} PortAuth refused the proposed action because {result.constraint}. No order was changed. The agent will stop before trying to save either company’s order.')
+                           else f'{company} PortAuth refused the proposed action because {refusal_explanation(task, result.constraint)} (PortAuth reason: {result.constraint}). No order was changed. The agent will stop before trying to save either company’s order.')
                 events.emit(scenario_id, company + ' / PortAuth', result.status, message,
-                            decision_id=result.decision_id, audit_record_id=result.audit_record_id, constraint=result.constraint)
+                            decision_id=result.decision_id, audit_record_id=result.audit_record_id,
+                            idempotency_key=check['idempotency_key'], constraint=result.constraint)
             if not all(c['status'] == 'PERMIT' for c in checks):
                 state = 'rejected_by_company'
                 events.emit(scenario_id, 'Buyer agent', 'STOP', 'At least one company did not permit the request. I will not update either order; Caldwell’s purchase is unchanged and Brenner has not confirmed a replacement order.')
@@ -231,7 +262,7 @@ def run_offer_demo(data, scenario_id, directory, backend, events, environ, step_
             prior_commit = any(action['outcome'] == 'committed' for action in task.actions[:-1])
             state = 'needs_attention' if prior_commit else 'stopped_on_refusal'
             company = 'Caldwell' if last_action['receiver'] == 'Odoo' else last_action['receiver']
-            detail = (f"{company} refused the protected action ({last_action['constraint']}). "
+            detail = (f"{company} refused the protected action because {refusal_explanation(task, last_action['constraint'])} "
                       "The agent stopped before its next protected action. "
                       + ('Earlier committed changes remain; stop for human review before retrying.' if prior_commit
                          else 'No business change was committed.'))

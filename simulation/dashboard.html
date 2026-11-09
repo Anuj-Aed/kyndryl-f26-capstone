@@ -93,7 +93,7 @@ async function poll(){
         const message=node('div','');
         if(e.source_kind==='scripted_scenario')message.append(node('span','SCRIPTED SCENARIO MESSAGE','source-badge'));
         message.append(node('div',e.message,'message'));
-        const fields=['credential_id','constraint','decision_id','audit_record_id','latency_ms'].filter(k=>e[k]!==undefined&&e[k]!==null&&e[k]!=='');
+        const fields=['credential_id','constraint','decision_id','audit_record_id','idempotency_key','latency_ms'].filter(k=>e[k]!==undefined&&e[k]!==null&&e[k]!=='');
         if(fields.length){
           const details=node('details','');
           details.dataset.event=String(e.sequence);

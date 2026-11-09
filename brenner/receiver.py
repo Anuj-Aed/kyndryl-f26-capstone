@@ -106,7 +106,7 @@ class Receiver:
             if not result.allowed:
                 reason = {"issuer_untrusted": "untrusted_issuer"}.get(result.error, result.error or "authorization_denied")
                 for constraint in result.response.get("constraintResults", []):
-                    if constraint.get("pass") is False and constraint.get("field") in {"amount", "priceIncreasePct", "journalCode", "billId"}:
+                    if constraint.get("pass") is False and constraint.get("field") in {"vendorRef", "amount", "priceIncreasePct", "journalCode", "billId"}:
                         reason = constraint["field"]
                         break
                 unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}
