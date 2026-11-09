@@ -284,6 +284,13 @@ class TestPOLineAdapter(IngressCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "DENY")
         self.assertEqual(response.json()["constraint"], "vendorRef")
+        evidence = self.env["portauth.decision"].sudo().search([
+            ("idempotency_key", "=", self.idempotency_key("offer-preview-wrong-vendor"))], limit=1)
+        self.assertTrue(evidence)
+        self.assertEqual((evidence.verdict, evidence.failing_constraint, evidence.final_outcome),
+                         ("deny", "vendorRef", "denied"))
+        self.assertEqual(evidence.engine_audit_id, "audit-vendor")
+        self.assertIn(self.valid_chain()[0], evidence.chain_json)
         self.assert_price(50)
 
     def test_offer_check_requires_authentication_and_valid_headers(self):

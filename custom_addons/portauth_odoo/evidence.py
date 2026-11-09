@@ -179,7 +179,8 @@ def _constraint(result) -> str:
     if result.error == "constraint_unknown":
         return result.error
     response = result.response if isinstance(result.response, dict) else {}
-    rows = [row for name in ("constraintResults", "statefulConstraintResults")
+    rows = [row for name in ("constraintResults", "constraint_results",
+                             "statefulConstraintResults", "statefulResults", "stateful_results")
             for row in (response.get(name) if isinstance(response.get(name), list) else [])]
     if isinstance(rows, list):
         for row in rows:
@@ -210,6 +211,29 @@ def _record_engine_result(registry, decision_id: int, result, *, attempt_id: int
 
     _own_cursor(registry, transaction)
     return verdict, outcome, constraint
+
+
+def record_denied_preview(env, *, key: str, presenter_id: str, operation: str,
+                          resource: str, context: dict, chain: tuple[str, ...], result) -> str:
+    """Persist a non-mutating denial so Auditors and Controllers can follow it in Odoo."""
+    fingerprint = _fingerprint(presenter_id, operation, resource, context, chain)
+    decision, inserted = _claim(
+        env.registry, key=key, presenter_id=presenter_id, operation=operation,
+        resource=resource, context=context, chain=chain, fingerprint=fingerprint)
+    if decision["request_fingerprint"] != fingerprint:
+        raise ValueError("Preview idempotency key was reused for another request")
+    if not inserted:
+        return decision["name"]
+    attempt_id = _new_attempt(env.registry, decision["id"], detail="Non-mutating authorization preview")
+    verdict, outcome, _ = _record_engine_result(
+        env.registry, decision["id"], result, attempt_id=attempt_id, context=context)
+    _finish(env.registry, decision["id"], attempt_id, outcome,
+            "Non-mutating authorization preview; no purchase order changed")
+    if verdict == "permit":
+        # This helper is deliberately only for denials; preview permits are not
+        # actionable refusals and the subsequent protected write gets its own record.
+        raise ValueError("Only denied or failed previews can be persisted as refusal records")
+    return decision["name"]
 
 
 def _finish(registry, decision_id: int, attempt_id: int, outcome: str, detail: str | None = None):

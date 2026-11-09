@@ -4,7 +4,7 @@ from odoo import models
 
 from portauth_chain.po_context import ProfileError, baseline_from_chain, number, price_increase_pct
 
-from .. import guard, ingress
+from .. import evidence, guard, ingress
 
 OPERATION = "purchase_order:write_line"
 ALLOWED_FIELDS = frozenset({"price_unit", "product_id", "name"})
@@ -123,6 +123,11 @@ class PurchaseOrderLine(models.Model):
             resource=resource, context=context, idempotency_key=headers.idempotency_key,
             engine_url=os.environ.get("PORTAUTH_ENGINE_URL", "http://portauth-engine:3200"),
             timeout=guard.VERIFIER_TIMEOUT)
+        if not result.allowed and result.decision_id:
+            evidence.record_denied_preview(
+                self.env, key=headers.idempotency_key, presenter_id=presenter,
+                operation=OPERATION, resource=resource, context=context,
+                chain=headers.chain, result=result)
         reason = result.error or "authorization_denied"
         for constraint in result.response.get("constraintResults", []):
             if constraint.get("pass") is False and constraint.get("field") in {"vendorRef", "amount", "priceIncreasePct"}:

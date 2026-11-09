@@ -234,7 +234,12 @@ Use a new grant for each case so the resulting decisions are easy to identify.
 
 For each refusal, open **PortAuth → Authorization decisions** and verify the
 denial reason and native audit ID. A refusal is a successful safety outcome
-when the agent stops before either company saves the order.
+when the agent stops before either company saves the order. Search by the run
+ID from the credential's administrative audit event. Caldwell stores each
+denied offer preview with the signed credential chain, request context, and
+engine audit reference so an Auditor can inspect it and a Controller can select
+**Resolve as Controller**. The timeline also shows Brenner's independent
+decision and audit reference.
 
 Expected for S01: both company permission services permit the authorized
 actions; the order changes without a human approval; the demo timeline shows
