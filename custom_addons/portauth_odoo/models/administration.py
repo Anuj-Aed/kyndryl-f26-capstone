@@ -294,6 +294,12 @@ class PortAuthCredential(models.Model):
         try:
             with urllib.request.build_opener(_NoRedirect()).open(request, timeout=5) as response:
                 status, raw = response.status, response.read(8193)
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            try:
+                raw = exc.read(8193)
+            except OSError:
+                raw = b""
         except (urllib.error.URLError, OSError, TimeoutError):
             raise UserError("The agent runtime is unavailable. The grant remains active; no run was confirmed.") from None
         if len(raw) > 8192:
