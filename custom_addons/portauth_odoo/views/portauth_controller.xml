@@ -34,6 +34,21 @@
       </list>
     </field>
   </record>
+
+  <record id="controller_purchase_order_price_form" model="ir.ui.view">
+    <field name="name">purchase.order.controller.resolution.price</field>
+    <field name="model">purchase.order</field>
+    <field name="inherit_id" ref="purchase.purchase_order_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//field[@name='order_line']/list/field[@name='price_unit']" position="attributes">
+        <attribute name="readonly">qty_invoiced != 0 and not context.get('portauth_controller_resolution')</attribute>
+      </xpath>
+      <xpath expr="//field[@name='order_line']/form//field[@name='price_unit']" position="attributes">
+        <attribute name="readonly">qty_invoiced != 0 and not context.get('portauth_controller_resolution')</attribute>
+      </xpath>
+    </field>
+  </record>
+
   <record id="controller_procurement_resolution_form" model="ir.ui.view">
     <field name="name">portauth.controller.procurement.resolution.form</field>
     <field name="model">portauth.controller.procurement.resolution</field>
@@ -46,7 +61,7 @@
         </header>
         <sheet>
           <div class="alert alert-info" role="alert" invisible="state != 'pending'">
-            <strong>Human follow-up:</strong> the agent's refusal remains unchanged. For this keyboard UAT, open the draft purchase order, change its product to <strong>Ergonomic keyboard</strong>, set <strong>Unit Price</strong> to <strong>$52.45</strong>, and keep the quantity at 100. Save the order under your own Controller login, return here, then link your change. This uses your normal Odoo purchasing access; it does not approve the agent's refused request.
+            <strong>Human follow-up:</strong> the agent's refusal remains unchanged. For this keyboard UAT, open the draft purchase order and click <strong>Edit</strong>. In the Products tab, change its product to <strong>Ergonomic keyboard</strong>, set <strong>Unit Price</strong> to <strong>$52.45</strong>, and keep the quantity at 100. Save the order under your own Controller login, return here, then link your change. This uses your normal Odoo purchasing access; it does not approve the agent's refused request.
           </div>
           <div class="alert alert-success" role="alert" invisible="state != 'completed'">
             The order change is attributed to this Controller and linked to the refused agent action.

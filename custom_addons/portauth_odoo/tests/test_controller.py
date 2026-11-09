@@ -1,7 +1,7 @@
 import json
 
 from odoo import Command
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 
 from .finance_common import FinanceCase
 
@@ -90,6 +90,9 @@ class TestControllerUat(FinanceCase):
         resolution = procurement_refusal.procurement_resolution_ids
         self.assertEqual(resolution.controller_id, self.controller)
         self.assertEqual(resolution.purchase_line_id, self.scenario.line)
+        self.bill.button_draft()
+        open_order = resolution.with_user(self.controller).action_open_purchase_order()
+        self.assertEqual(open_order["context"]["portauth_controller_resolution"], resolution.id)
 
         self.scenario.line.with_user(self.controller).write({
             "product_id": self.scenario.binding["substitute_product_id"], "price_unit": 52.45})
@@ -108,6 +111,25 @@ class TestControllerUat(FinanceCase):
         exported_resolution = package["records"][0]["controller_procurement_resolutions"][0]
         self.assertEqual(exported_resolution["login"], self.controller.login)
         self.assertEqual(exported_resolution["resulting_unit_price"], 52.45)
+
+    def test_controller_cannot_reopen_price_edit_for_a_posted_bill(self):
+        procurement_refusal = self.env["portauth.decision"].create({
+            "name": "uat-posted-bill-refusal-" + self.__class__.__name__,
+            "idempotency_key": "uat-posted-bill-key-" + self.__class__.__name__,
+            "presenter_id": "agent:buyer-procurement", "operation": "purchase_order:write_line",
+            "resource": "/purchase-orders/%s/lines/%s" % (self.scenario.po.name, self.scenario.line.id),
+            "request_fingerprint": "uat-posted-bill-fingerprint", "chain_json": json.dumps(["signed-root"]),
+            "issuers_json": json.dumps(["buyer-issuer"]),
+            "permissions_json": json.dumps(["purchase_order:write_line"]),
+            "context_json": json.dumps({"vendorRef": "V-VENDOR", "authorizationContext": {
+                "poId": self.scenario.po.name, "lineId": str(self.scenario.line.id)}}),
+            "verdict": "deny", "failing_constraint": "amount", "engine_audit_id": "uat-posted-bill-audit",
+            "engine_response_json": "{}", "final_outcome": "denied",
+        })
+        procurement_refusal.with_user(self.controller).action_begin_controller_resolution()
+        resolution = procurement_refusal.procurement_resolution_ids
+        with self.assertRaises(UserError):
+            resolution.with_user(self.controller).action_open_purchase_order()
 
     def test_auditor_can_download_checklist_package(self):
         action = self.refusal.with_user(self.controller).action_export_audit_package()

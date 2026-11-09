@@ -138,9 +138,12 @@ class PortAuthControllerProcurementResolution(models.Model):
         self._require_controller()
         if self.state != "pending":
             raise UserError("This resolution is already complete.")
+        if self.purchase_line_id.invoice_lines.filtered(lambda line: line.move_id.state == "posted"):
+            raise UserError("This purchase order has a posted vendor bill. Handle it through the bill correction workflow instead.")
         return {"type": "ir.actions.act_window", "name": "Handle refused keyboard purchase",
                 "res_model": "purchase.order", "res_id": self.purchase_line_id.order_id.id,
-                "view_mode": "form", "target": "current"}
+                "view_mode": "form", "target": "current",
+                "context": {"portauth_controller_resolution": self.id}}
 
     def action_complete(self):
         self.ensure_one()
