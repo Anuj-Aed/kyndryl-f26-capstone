@@ -49,7 +49,9 @@ def scope_problem(task, *, company_verifies_authority=False):
 
 
 def check_key(task, receiver):
-    return 'offer-check:' + hashlib.sha256(f'{task.binding["namespace"]}:{receiver}'.encode()).hexdigest()[:40]
+    run_id = task.binding['namespace'].rsplit('-', 1)[0]
+    suffix = hashlib.sha256(f'{task.binding["namespace"]}:{receiver}'.encode()).hexdigest()[:16]
+    return f'offer-check:{run_id}:{receiver.lower()}:{suffix}'
 
 
 def verify_checks(checks, environ):

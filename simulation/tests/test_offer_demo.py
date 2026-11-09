@@ -51,12 +51,16 @@ class OfferDemoTests(unittest.TestCase):
                 if step['kind'] in {'check', 'scope', 'acceptance'}:
                     self.assertFalse(backend.calls)
         code = run_offer_demo(Dataset(), scenario, path, backend, events, backend.environ, Control(), verify=verify)
-        return code, json.loads((path / 'offer-result.json').read_text()), backend, stages, events.stream.getvalue()
+        result = json.loads((path / 'offer-result.json').read_text())
+        result['_run_id'] = path.name
+        return code, result, backend, stages, events.stream.getvalue()
 
     def test_launch_precedes_offer_and_both_checks_precede_any_order_update(self):
         code, result, backend, stages, text = self.run_case()
         self.assertEqual(code, 0)
         self.assertEqual(result['state'], 'complete')
+        self.assertTrue(all(result['_run_id'] in check['idempotency_key'] for check in result['checks']))
+        self.assertTrue(all(result['_run_id'] in action['idempotency_key'] for action in result['actions']))
         self.assertLess(stages.index('launch'), stages.index('offer'))
         self.assertNotIn('business_decision', stages)
         self.assertEqual(backend.checks, ['Odoo', 'Brenner'])

@@ -104,7 +104,11 @@ class Task:
         self.wait_step(role=role, label=ACTION_LABELS[checkpoint], message=description,
                        kind='action', receiver=receiver)
         logical_action = "pay" if checkpoint == "pay_repeat" else checkpoint
-        key = "sim:" + hashlib.sha256(f"{self.binding['namespace']}:{receiver}:{logical_action}".encode()).hexdigest()[:40]
+        # Keep the run identifier readable in native authorization decisions so
+        # a UAT auditor can find this action chain without private runtime files.
+        run_id = self.binding['namespace'].rsplit('-', 1)[0]
+        suffix = hashlib.sha256(f"{self.binding['namespace']}:{receiver}:{logical_action}".encode()).hexdigest()[:16]
+        key = f"sim:{run_id}:{receiver.lower()}:{logical_action}:{suffix}"
         before = checked_snapshot(self.backend, self.binding)
         self.events.emit(self.id, role, "START", description, checkpoint=checkpoint, receiver=receiver, idempotency_key=key)
         if self.pace:

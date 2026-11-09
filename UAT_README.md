@@ -203,9 +203,10 @@ requirements, starts the agent with it, then follows the run and audit evidence.
    replenishment goal, and a visibly labeled **SCRIPTED SCENARIO MESSAGE** from
    Brenner. The agent should complete the S01 flow without per-action clicks or
    a business approval.
-7. In Caldwell, open **PortAuth → Authorization decisions**. Find the decisions
-   whose idempotency key contains the run ID, and review each verdict, final
-   outcome, and native engine audit ID. Return to the credential's
+7. In Caldwell, open **PortAuth → Authorization decisions**. Search for the
+   run ID shown in the credential's **Administrative audit** event. The action
+   keys in the list include that run ID. Review each verdict, final outcome,
+   and native engine audit ID. Return to the credential's
    **Administrative audit** events to find the **Agent run started** event and
    its run ID.
 8. Revoke the test grant after the run, and confirm the decision/audit records

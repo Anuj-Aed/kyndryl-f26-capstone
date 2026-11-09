@@ -105,7 +105,11 @@
   </record>
   <record id="decision_list" model="ir.ui.view">
     <field name="name">portauth.decision.audit.list</field><field name="model">portauth.decision</field>
-    <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="create_date"/><field name="presenter_id"/><field name="operation"/><field name="resource"/><field name="verdict"/><field name="failing_constraint"/><field name="engine_audit_id"/><field name="final_outcome"/></list></field>
+    <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="create_date"/><field name="idempotency_key" optional="show"/><field name="presenter_id"/><field name="operation"/><field name="resource"/><field name="verdict"/><field name="failing_constraint"/><field name="engine_audit_id"/><field name="final_outcome"/></list></field>
+  </record>
+  <record id="decision_search" model="ir.ui.view">
+    <field name="name">portauth.decision.audit.search</field><field name="model">portauth.decision</field>
+    <field name="arch" type="xml"><search string="Search authorization decisions"><field name="idempotency_key" string="Run or action key"/><field name="presenter_id"/><field name="operation"/><field name="resource"/><filter name="denied" string="Denied" domain="[('verdict', '=', 'DENY')]"/><filter name="permitted" string="Permitted" domain="[('verdict', '=', 'PERMIT')]"/></search></field>
   </record>
   <record id="decision_form" model="ir.ui.view">
     <field name="name">portauth.decision.audit.form</field><field name="model">portauth.decision</field>
