@@ -173,6 +173,14 @@ checks Controller resolution and the auditor export checklist. Use fresh run
 IDs and records for every execution. Revoke-during-run is verified through the
 browser workflow above.
 
+The hosted acceptance flow has been exercised end to end: tester-issued happy
+path, over-limit and wrong-vendor refusals, root revocation during the agent's
+wait, all 14 live deny fixtures (including widened and expired credentials),
+Controller follow-up under `uat.controller`, and an Auditor checklist export
+with the linked Controller action. Denied requests left protected business
+state unchanged; the explicit Controller follow-up is separately attributed
+to the Controller.
+
 Use a different fresh ID for every simulation. The test suite checks real
 Odoo/PortAuth behavior and creates isolated demo records. `scripts/test_odoo_module.sh`
 also verifies that a Controller's payment is linked to its refusal and that the
