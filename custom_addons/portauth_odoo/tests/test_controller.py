@@ -118,3 +118,39 @@ class TestControllerUat(FinanceCase):
         self.assertEqual(payload["format"], "portauth-audit-checklist-v1")
         self.assertEqual(payload["records"][0]["engine_audit_id"], "uat-deny-audit")
         self.assertEqual(len(payload["records"][0]["credential_chain"]), 3)
+
+    def test_auditor_can_read_linked_controller_followup_but_cannot_change_it(self):
+        self.refusal.with_user(self.controller).action_begin_controller_resolution()
+        payment_resolution = self.refusal.resolution_ids
+
+        procurement_refusal = self.env["portauth.decision"].create({
+            "name": "uat-auditor-procurement-refusal-" + self.__class__.__name__,
+            "idempotency_key": "uat-auditor-procurement-key-" + self.__class__.__name__,
+            "presenter_id": "agent:buyer-procurement", "operation": "purchase_order:write_line",
+            "resource": "/purchase-orders/%s/lines/%s" % (self.scenario.po.name, self.scenario.line.id),
+            "request_fingerprint": "uat-auditor-procurement-fingerprint", "chain_json": json.dumps(["signed-root"]),
+            "issuers_json": json.dumps(["buyer-issuer"]),
+            "permissions_json": json.dumps(["purchase_order:write_line"]),
+            "context_json": json.dumps({"vendorRef": "V-VENDOR", "authorizationContext": {
+                "poId": self.scenario.po.name, "lineId": str(self.scenario.line.id)}}),
+            "verdict": "deny", "failing_constraint": "amount", "engine_audit_id": "uat-auditor-procurement-deny",
+            "engine_response_json": "{}", "final_outcome": "denied",
+        })
+        procurement_refusal.with_user(self.controller).action_begin_controller_resolution()
+        procurement_resolution = procurement_refusal.procurement_resolution_ids
+
+        auditor = self.env["res.users"].create({
+            "name": "UAT Auditor", "login": "uat-auditor-controller-links-" + self.__class__.__name__.lower(),
+            "group_ids": [Command.set([self.env.ref("portauth_odoo.group_portauth_auditor").id])],
+        })
+        visible_payment = self.refusal.with_user(auditor).resolution_ids
+        visible_procurement = procurement_refusal.with_user(auditor).procurement_resolution_ids
+        self.assertEqual(visible_payment, payment_resolution)
+        self.assertEqual(visible_procurement, procurement_resolution)
+        self.assertEqual(visible_procurement.controller_id, self.controller)
+
+        with self.assertRaises(AccessError):
+            visible_procurement.with_user(auditor).write({"reason": "tampered"})
+        with self.assertRaises(AccessError):
+            self.env["portauth.controller.procurement.resolution"].with_user(auditor).create({
+                "refusal_id": procurement_refusal.id, "reason": "not a Controller"})
