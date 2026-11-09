@@ -1,4 +1,5 @@
 import json
+from lxml import etree
 
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
@@ -92,7 +93,13 @@ class TestControllerUat(FinanceCase):
         self.assertEqual(resolution.purchase_line_id, self.scenario.line)
         self.bill.button_draft()
         open_order = resolution.with_user(self.controller).action_open_purchase_order()
-        self.assertEqual(open_order["context"]["portauth_controller_resolution"], resolution.id)
+        self.assertEqual(open_order["res_id"], self.scenario.po.id)
+        self.assertFalse(self.scenario.line.portauth_has_posted_bill)
+        order_view = self.env["purchase.order"].with_user(self.controller).get_view(view_type="form")["arch"]
+        order_view_xml = etree.fromstring(order_view.encode())
+        prices = order_view_xml.xpath(".//field[@name='order_line']//field[@name='price_unit']")
+        self.assertTrue(any(price.get("readonly") == "state != 'draft' or portauth_has_posted_bill"
+                            for price in prices))
 
         self.scenario.line.with_user(self.controller).write({
             "product_id": self.scenario.binding["substitute_product_id"], "price_unit": 52.45})
@@ -128,6 +135,7 @@ class TestControllerUat(FinanceCase):
         })
         procurement_refusal.with_user(self.controller).action_begin_controller_resolution()
         resolution = procurement_refusal.procurement_resolution_ids
+        self.assertTrue(self.scenario.line.portauth_has_posted_bill)
         with self.assertRaises(UserError):
             resolution.with_user(self.controller).action_open_purchase_order()
 

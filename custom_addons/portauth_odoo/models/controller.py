@@ -142,8 +142,7 @@ class PortAuthControllerProcurementResolution(models.Model):
             raise UserError("This purchase order has a posted vendor bill. Handle it through the bill correction workflow instead.")
         return {"type": "ir.actions.act_window", "name": "Handle refused keyboard purchase",
                 "res_model": "purchase.order", "res_id": self.purchase_line_id.order_id.id,
-                "view_mode": "form", "target": "current",
-                "context": {"portauth_controller_resolution": self.id}}
+                "view_mode": "form", "target": "current"}
 
     def action_complete(self):
         self.ensure_one()

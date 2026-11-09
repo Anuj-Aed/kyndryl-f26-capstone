@@ -1,6 +1,6 @@
 from urllib.parse import quote
 
-from odoo import models
+from odoo import api, fields, models
 
 from portauth_chain.po_context import ProfileError, baseline_from_chain, number, price_increase_pct
 
@@ -12,6 +12,18 @@ ALLOWED_FIELDS = frozenset({"price_unit", "product_id", "name"})
 
 class PurchaseOrderLine(models.Model):
     _inherit = "purchase.order.line"
+
+    portauth_has_posted_bill = fields.Boolean(
+        compute="_compute_portauth_has_posted_bill",
+        help="Used by the Controller follow-up form to keep prices locked after a vendor bill is posted.",
+    )
+
+    @api.depends("invoice_lines.move_id.state")
+    def _compute_portauth_has_posted_bill(self):
+        for line in self:
+            line.portauth_has_posted_bill = any(
+                invoice.state == "posted" for invoice in line.invoice_lines.mapped("move_id")
+            )
 
     def _portauth_projected_total(self, price, product):
         order = self.order_id
