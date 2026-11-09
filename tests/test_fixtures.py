@@ -154,8 +154,16 @@ class DenyFixtureTests(unittest.TestCase):
                           "jti": "urn:uuid:live"}, self.signers["buyer_issuer"])
         for fixture in DENY_FIXTURES:
             with self.subTest(fixture=fixture.name):
-                chain = fixture.build(self.signers, DEMO_CONTEXT, NOW, live_root)
-                self.assertEqual(chain[0] == live_root, fixture.name not in ROOT_MUTATING)
+                fixture_root = live_root
+                if fixture.name == "wrong_vendor":
+                    claims = decode_unverified(live_root)
+                    vendor = next(c for c in claims["constraints"] if c.get("field") == "vendorRef")
+                    vendor["allowed"] = ["V-OTHER"]
+                    fixture_root = sign(claims, self.signers["buyer_issuer"])
+                chain = fixture.build(self.signers, DEMO_CONTEXT, NOW, fixture_root)
+                self.assertEqual(chain[0] == fixture_root, fixture.name != "wrong_audience")
+                if fixture.name in ROOT_MUTATING:
+                    self.assertNotEqual(chain[0], live_root)
                 if fixture.expected_constraint:
                     self.assertIsNone(diagnose(chain, self.jwks, BUYER_AUDIENCE, NOW))
                     root_vendor = next(c for c in decode_unverified(chain[0])["constraints"]

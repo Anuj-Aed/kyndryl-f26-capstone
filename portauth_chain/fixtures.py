@@ -151,7 +151,11 @@ def _wrong_audience(claims: list[Claims], now: datetime) -> None:
 def _wrong_vendor(signers: Signers, ctx: AuthorizationContext, now: datetime,
                  root_token: Optional[str] = None, *, bill_id: Optional[str] = None) -> list[str]:
     claims = _start(ctx, now, root_token, bill_id)
-    for link in claims:
+    # A live root's signature belongs to the issuer service, not the local
+    # fixture signer. The smoke runner issues a wrong-vendor root through that
+    # service; only create descendants here when a live root was supplied.
+    first_link = 1 if root_token else 0
+    for link in claims[first_link:]:
         _constraint(link, "vendorRef")["allowed"] = ["V-OTHER"]
     return _finish(claims, signers, root_token)
 
