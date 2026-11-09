@@ -146,6 +146,10 @@ choose **Link my change to the refusal**. The original denial remains unchanged;
 the human edit is recorded as a separate action. The existing payment
 resolution workflow continues to use ordinary accounting permissions.
 
+Auditors can read the linked Controller follow-up from the refusal record and
+include it in the checklist export. Only the Controller role can start or
+complete a follow-up; Auditor access to those records is read-only.
+
 Choose **Export auditor checklist** from a decision to download the audit JSON.
 It contains the signed credential chain, which is bearer evidence. Keep the
 file private and remove it from any shared report.
