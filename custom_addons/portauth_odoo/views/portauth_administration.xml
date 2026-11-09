@@ -65,8 +65,8 @@
             <field name="agent_goal" readonly="state != 'draft'" invisible="purpose != 'keyboard_replenishment'"/>
           </group>
           <group string="2. Agent and receiving systems" invisible="not purpose or purpose == 'keyboard_replenishment'">
-            <field name="agent_id" readonly="state != 'draft'"/>
-            <field name="audience" readonly="state != 'draft'"/>
+            <field name="agent_id" readonly="state != 'draft'" force_save="1"/>
+            <field name="audience" readonly="state != 'draft'" force_save="1"/>
           </group>
           <group string="2. Replenishment limits" invisible="not purpose or purpose != 'keyboard_replenishment'">
             <field name="vendor_ref" readonly="state != 'draft'"/>
@@ -84,8 +84,8 @@
           </group>
           <notebook>
             <page string="Advanced technical details">
-              <field name="permissions_text" readonly="state != 'draft' or purpose != 'custom'"/>
-              <field name="constraints_json" readonly="state != 'draft'" invisible="restriction_mode != 'advanced'" placeholder="[]"/>
+              <field name="permissions_text" readonly="state != 'draft' or purpose != 'custom'" force_save="1"/>
+              <field name="constraints_json" readonly="state != 'draft'" invisible="restriction_mode != 'advanced'" placeholder="[]" force_save="1"/>
             </page>
             <page string="Problems and revocation"><field name="last_error"/><field name="revoke_reason" readonly="state == 'revoked'" placeholder="Reason required by your process before revoking"/></page>
             <page string="Agent handoff — manual" groups="portauth_odoo.group_portauth_credential_admin" invisible="not credential_id or purpose == 'keyboard_replenishment'">
