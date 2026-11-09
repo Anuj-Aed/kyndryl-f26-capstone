@@ -107,6 +107,11 @@ class PortAuthDecision(models.Model):
 
     def _audit_package_record(self):
         self.ensure_one()
+        # The public export entry point checks the Auditor role. Linked
+        # Controller work is intentionally private to Controller users in the
+        # UI, so read only these related records with sudo for that export.
+        payment_resolutions = self.sudo().resolution_ids
+        procurement_resolutions = self.sudo().procurement_resolution_ids
         return {
             "decision_id": self.name, "idempotency_key": self.idempotency_key,
             "presenter_id": self.presenter_id, "operation": self.operation, "resource": self.resource,
@@ -130,7 +135,7 @@ class PortAuthDecision(models.Model):
                 "payment_id": r.payment_id.id if r.payment_id else None,
                 "payment_created_by": r.payment_id.create_uid.login if r.payment_id else None,
                 "completed_at": fields.Datetime.to_string(r.completed_at) if r.completed_at else None,
-            } for r in self.resolution_ids],
+            } for r in payment_resolutions],
             "controller_procurement_resolutions": [{
                 "controller": r.controller_id.name, "login": r.controller_id.login,
                 "state": r.state, "reason": r.reason,
@@ -139,7 +144,7 @@ class PortAuthDecision(models.Model):
                 "resulting_product": r.resulting_product_id.display_name if r.resulting_product_id else None,
                 "resulting_unit_price": r.resulting_unit_price if r.state == "completed" else None,
                 "completed_at": fields.Datetime.to_string(r.completed_at) if r.completed_at else None,
-            } for r in self.procurement_resolution_ids],
+            } for r in procurement_resolutions],
         }
 
     _idempotency_unique = models.Constraint(

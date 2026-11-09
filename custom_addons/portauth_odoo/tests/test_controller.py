@@ -101,6 +101,13 @@ class TestControllerUat(FinanceCase):
         exported = procurement_refusal.with_user(self.controller)._audit_package_record()
         self.assertEqual(exported["controller_procurement_resolutions"][0]["login"], self.controller.login)
         self.assertEqual(exported["controller_procurement_resolutions"][0]["resulting_unit_price"], 52.45)
+        action = procurement_refusal.with_user(self.controller).action_export_audit_package()
+        attachment_id = int(action["url"].split("/web/content/")[1].split("?")[0])
+        attachment = self.env["ir.attachment"].sudo().browse(attachment_id)
+        package = json.loads(attachment.raw)
+        exported_resolution = package["records"][0]["controller_procurement_resolutions"][0]
+        self.assertEqual(exported_resolution["login"], self.controller.login)
+        self.assertEqual(exported_resolution["resulting_unit_price"], 52.45)
 
     def test_auditor_can_download_checklist_package(self):
         action = self.refusal.with_user(self.controller).action_export_audit_package()
