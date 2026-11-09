@@ -20,8 +20,5 @@ brenner.16-59-247-54.sslip.io {
 
 demo.16-59-247-54.sslip.io {
     import odoo_security
-    basic_auth {
-        uat.approver {$DEMO_GATE_HASH}
-    }
     reverse_proxy 127.0.0.1:8765
 }

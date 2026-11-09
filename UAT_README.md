@@ -37,10 +37,7 @@ From that credential record, select **Start replenishment agent**. This starts a
 run using the grant you just issued.
 
 Open the [replenishment run](https://demo.16-59-247-54.sslip.io) when it appears.
-At its browser prompt, use:
-
-- **Username:** `uat.approver`
-- **Password:** `uat.approver`
+The run page opens without a separate login.
 
 Watch for the agent's goal and credential ID, then a clearly labeled scripted
 message from Brenner. With the standard grant, the agent should handle the offer
