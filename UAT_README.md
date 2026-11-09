@@ -140,11 +140,15 @@ After this branch is deployed, the Caldwell UAT Controller needs the
 **PortAuth Controller** and **Purchase / User** roles for procurement follow-up.
 Open **PortAuth → Authorization decisions** and select a denied
 `purchase_order:write_line` decision. Choose **Resolve as Controller**, then
-**Open purchase order**. Make an appropriate order change through normal Odoo
-controls while signed in as `uat.controller`, return to the resolution, and
-choose **Link my change to the refusal**. The original denial remains unchanged;
-the human edit is recorded as a separate action. The existing payment
-resolution workflow continues to use ordinary accounting permissions.
+**Open purchase order**. In the draft purchase order's **Products** tab, change
+the line's product from **Standard keyboard** to **Ergonomic keyboard**, set
+**Unit Price** to **$52.45**, and leave the quantity at **100**. Save the order
+under `uat.controller`'s own login, return to the resolution form, and choose
+**Link my change to the refusal**. This edit uses ordinary Odoo purchasing
+access; it does not approve the agent's denied request. The original denial
+remains unchanged, and the human edit is recorded as a separate action. The
+existing payment resolution workflow continues to use ordinary accounting
+permissions.
 
 Auditors can read the linked Controller follow-up from the refusal record and
 include it in the checklist export. Only the Controller role can start or
