@@ -54,7 +54,7 @@ def main(argv=None):
     if args.register:
         headers = {"Authorization": "Bearer " + os.environ.get("BRENNER_ENGINE_ADMIN_KEY", "brenner-admin-dev-only"),
                    "Content-Type": "application/json"}
-        base = "http://127.0.0.1:3400/admin/issuers"
+        base = os.environ.get("PORTAUTH_BRENNER_ENGINE_URL", "http://127.0.0.1:3400").rstrip("/") + "/admin/issuers"
         with urlopen(Request(base, headers=headers), timeout=5) as response:
             existing = json.load(response)["issuers"]
         # Recreate rows so no old per-issuer fail-open/revocation-disabled override survives.

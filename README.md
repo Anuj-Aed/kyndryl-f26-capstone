@@ -230,6 +230,22 @@ See [simulation/README.md](simulation/README.md) for additional two-Odoo accepta
 
 The end-to-end harness measures one credential, root plus two delegations, and the complete four-link chain. It pairs each protected preview with a trusted-record baseline. Results are environment-specific and are not production service-level objectives.
 
+## Evaluation scorecard
+
+Run the [evaluation-plan suite](docs/evaluation-plan.md) to produce a concise scorecard with targets, measurements, and `PASS`, `FAIL`, or `BLOCKED` results:
+
+```bash
+# Component checks; no Docker required. Live targets remain NOT RUN.
+python -m scripts.evaluate --offline
+
+# Full evaluation after setting up the integrated development stack.
+source .portauth/keys.env
+source .portauth/integration.env
+python -m scripts.evaluate
+```
+
+Each invocation prints the path to `.portauth/evaluation/<run>/summary.md`. The full evaluation exercises ten complete buyer/vendor workflows, 25 signed attacks at both organizations, root and child revocation, 100 protected Odoo requests, and real authorization latency/concurrency. Missing services produce an incomplete report and a nonzero exit code.
+
 ## Operations
 
 ```bash
