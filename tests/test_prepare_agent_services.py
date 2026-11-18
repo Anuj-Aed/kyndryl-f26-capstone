@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,7 +33,8 @@ class PrepareAgentServicesTests(unittest.TestCase):
                 for other in set(DELEGATING_ROLES) - {role}:
                     self.assertNotIn(values[other], private)
                 self.assertIn(f"http://127.0.0.1:{PORTS[role]}", public)
-            self.assertEqual(client.stat().st_mode & 0o777, 0o600)
+            if os.name == "posix":
+                self.assertEqual(client.stat().st_mode & 0o777, 0o600)
 
     def test_rejects_shell_content_instead_of_sourcing_it(self):
         with tempfile.TemporaryDirectory() as directory:
