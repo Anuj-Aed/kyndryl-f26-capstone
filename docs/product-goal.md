@@ -59,8 +59,8 @@ credential administration audit. The Controller follow-up supports a denied
 purchase-line action by recording a separately attributed human change. A
 separate denied-payment workflow remains available.
 
-The six acceptance checks in `UAT_README.md` still need to be run against the
-deployed build before reporting them as passed. In particular, the standard
+The six acceptance checks still need to be run against the deployed build
+before reporting them as passed. In particular, the standard
 hosted S01 path does not by itself exercise every denial fixture, revocation
 race, or auditor export case.
 

@@ -146,12 +146,6 @@ python -m scripts.verify_live_run .portauth/simulation/<run-id>
 
 This independently checks signed audit records, expected action results, and Odoo business state.
 
-### Hosted UAT
-
-- Follow [UAT_README.md](UAT_README.md) for the current private hosted URLs, test accounts, grant values, denial cases, audit checks, and cleanup steps.
-- Use fictional data only.
-- Revoke disposable grants after testing.
-
 ## Scenarios
 
 - `S01` — permitted replacement, supplier acceptance, bill, payment, and remittance.
@@ -268,7 +262,7 @@ Use `docker compose -f deploy/uat/docker-compose.agents.yml ps` for the isolated
 - The project is a capstone prototype. Development Compose credentials, local HTTP service tokens, and single-host deployment patterns require production hardening before real use.
 - Benchmarks use non-mutating authorization previews for repeatable measurements; they do not benchmark business mutation time.
 - Generated evidence can contain credential chains and business identifiers. Keep `.portauth/` private.
-- Some documents under `docs/superpowers/plans/` and `README_HANDOFF.md` describe historical implementation stages; this README, `UAT_README.md`, and `simulation/README.md` describe current operation.
+- Some documents under `docs/superpowers/plans/` describe historical implementation stages; this README and `simulation/README.md` describe current operation.
 
 ## Credits and attribution
 
