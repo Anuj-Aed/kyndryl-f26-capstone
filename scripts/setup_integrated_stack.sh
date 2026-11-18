@@ -21,6 +21,7 @@ wait_timeout=300
 bash scripts/setup_environment.sh
 bash scripts/setup_guard_demo.sh
 bash scripts/seed_canonical.sh
+"$test_python" -m scripts.prepare_agent_services
 # Docker creates missing bind sources as root on Linux. Prepare the supplier's
 # public key directory as the caller before starting either of its consumers.
 (umask 077; mkdir -p .portauth/brenner/jwks)
@@ -32,4 +33,6 @@ docker compose --profile brenner restart brenner-engine
 docker compose --profile brenner up -d --wait --wait-timeout "$wait_timeout" brenner-engine
 docker compose --profile brenner up -d --build --wait --wait-timeout "$wait_timeout" brenner
 "$test_python" -m scripts.integration_env --write .portauth/integration.env
-echo "Integrated stack ready. source .portauth/keys.env && source .portauth/integration.env, then python -m simulation.run --suite full"
+PORTAUTH_AGENT_BRENNER_URL=http://host.docker.internal:3300 \
+  docker compose -f deploy/uat/docker-compose.agents.yml up -d --build --wait --wait-timeout "$wait_timeout"
+echo "Integrated stack ready. source .portauth/integration.env && source .portauth/agents/client.env, then python -m simulation.run --suite full"

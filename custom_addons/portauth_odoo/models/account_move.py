@@ -50,6 +50,18 @@ class AccountMove(models.Model):
             bill.env, operation=OPERATION, resource=finance_guard.bill_resource(bill),
             fingerprint_data={"billId": str(bill.id)}, action=lambda: bill._portauth_post(headers))
 
+    def check_portauth_post(self):
+        """Evaluate the exact post authorization without mutating the bill."""
+        headers = guard.request_headers(OPERATION)
+        if len(self) != 1:
+            guard.reject(OPERATION, "unsupported_bill_batch", headers=headers)
+        bill = finance_guard.with_trusted_context(self)
+        bill.check_access("write")
+        finance_guard.lock_bill(bill)
+        candidate = finance_guard.bill_candidate(bill, headers, OPERATION, expected_state="draft")
+        return guard.preview_authorization(
+            bill.env, OPERATION, finance_guard.bill_resource(bill), candidate.context)
+
     def _post(self, soft=True):
         # action_post is the agents' only authorized posting route. Other public
         # routes (action_validate_moves_with_confirmation, validate.account.move)

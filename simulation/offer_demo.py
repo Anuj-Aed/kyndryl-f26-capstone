@@ -69,6 +69,8 @@ def refusal_explanation(task, reason):
         if len(limits) == 1:
             return f"The proposed total of {dollars(task.proposal['total'])} exceeds the grant’s {dollars(limits[0]['value'])} order limit."
         return 'The proposed order total is outside the grant’s spending limit.'
+    if reason in {'committedAmount', 'CumulativeLimitConstraint'}:
+        return 'This purchase would exceed the cumulative total authorized for this credential.'
     if reason == 'priceIncreasePct':
         return 'The offered price increase is outside the grant’s allowed limit.'
     if reason == 'credential_revoked':

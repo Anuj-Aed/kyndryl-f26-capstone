@@ -5,7 +5,7 @@
     <field name="arch" type="xml">
       <list delete="0" decoration-info="state == 'draft'" decoration-success="state == 'active'" decoration-warning="state == 'expired'" decoration-danger="state in ('revoked', 'error')">
         <field name="name"/><field name="state" widget="badge"/><field name="handoff_state" widget="badge"/><field name="purpose"/>
-        <field name="vendor_ref" optional="hide"/><field name="maximum_amount" optional="hide"/>
+        <field name="vendor_ref" optional="hide"/><field name="maximum_amount" optional="hide"/><field name="cumulative_amount" optional="hide"/>
         <field name="valid_until"/><field name="credential_id" optional="hide"/><field name="audience" optional="hide"/>
       </list>
     </field>
@@ -71,7 +71,11 @@
           <group string="2. Replenishment limits" invisible="not purpose or purpose != 'keyboard_replenishment'">
             <field name="vendor_ref" readonly="state != 'draft'"/>
             <field name="maximum_amount" readonly="state != 'draft'"/>
+            <field name="cumulative_amount" readonly="state != 'draft'"/>
           </group>
+          <div class="alert alert-info" role="alert" invisible="purpose != 'keyboard_replenishment'">
+            <strong>How the limits work:</strong> each order must stay under the per-order maximum, and all orders using this credential share the cumulative maximum.
+          </div>
           <div class="alert alert-info" role="alert" invisible="purpose != 'keyboard_replenishment'">
             <strong>Agent and systems configured automatically:</strong> the Caldwell procurement agent and both Caldwell and Brenner permission services.
           </div>
@@ -107,13 +111,21 @@
     <field name="name">portauth.decision.audit.list</field><field name="model">portauth.decision</field>
     <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="create_date"/><field name="idempotency_key" optional="show"/><field name="presenter_id"/><field name="operation"/><field name="resource"/><field name="verdict"/><field name="failing_constraint"/><field name="engine_audit_id"/><field name="final_outcome"/></list></field>
   </record>
+  <record id="attempt_list" model="ir.ui.view">
+    <field name="name">portauth.attempt.audit.list</field><field name="model">portauth.attempt</field>
+    <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="attempt_number"/><field name="request_id"/><field name="outcome"/><field name="started_at"/><field name="finished_at"/><field name="detail"/><field name="engine_audit_id"/></list></field>
+  </record>
+  <record id="attempt_form" model="ir.ui.view">
+    <field name="name">portauth.attempt.audit.form</field><field name="model">portauth.attempt</field>
+    <field name="arch" type="xml"><form create="0" edit="0" delete="0"><sheet><group><field name="decision_id"/><field name="attempt_number"/><field name="request_id"/><field name="outcome"/><field name="started_at"/><field name="finished_at"/><field name="detail"/><field name="engine_audit_id"/></group><group string="Engine response"><field name="engine_response_pretty_json" nolabel="1"/></group></sheet></form></field>
+  </record>
   <record id="decision_search" model="ir.ui.view">
     <field name="name">portauth.decision.audit.search</field><field name="model">portauth.decision</field>
     <field name="arch" type="xml"><search string="Search authorization decisions"><field name="idempotency_key" string="Run or action key"/><field name="presenter_id"/><field name="operation"/><field name="resource"/><filter name="denied" string="Denied" domain="[('verdict', '=', 'DENY')]"/><filter name="permitted" string="Permitted" domain="[('verdict', '=', 'PERMIT')]"/></search></field>
   </record>
   <record id="decision_form" model="ir.ui.view">
     <field name="name">portauth.decision.audit.form</field><field name="model">portauth.decision</field>
-    <field name="arch" type="xml"><form create="0" edit="0" delete="0"><sheet><group><field name="name"/><field name="idempotency_key"/><field name="presenter_id"/><field name="operation"/><field name="resource"/><field name="verdict"/><field name="failing_constraint"/><field name="engine_audit_id"/><field name="final_outcome"/></group><notebook><page string="Request context"><field name="context_json"/></page><page string="Engine response"><field name="engine_response_json"/></page><page string="Attempts"><field name="attempt_ids" readonly="1"/></page></notebook></sheet></form></field>
+    <field name="arch" type="xml"><form create="0" edit="0" delete="0"><sheet><group><field name="name"/><field name="idempotency_key"/><field name="presenter_id"/><field name="operation"/><field name="resource"/><field name="verdict"/><field name="failing_constraint"/><field name="engine_audit_id"/><field name="final_outcome"/></group><notebook><page string="Request context"><field name="context_pretty_json" nolabel="1"/></page><page string="Engine response"><field name="engine_response_pretty_json" nolabel="1"/></page><page string="Committed result"><field name="business_result_pretty_json" nolabel="1"/></page><page string="Attempts"><field name="attempt_ids" readonly="1"/></page></notebook></sheet></form></field>
   </record>
   <record id="approval_list" model="ir.ui.view">
     <field name="name">portauth.business.approval.list</field><field name="model">portauth.business.approval</field>
@@ -121,13 +133,13 @@
   </record>
   <record id="approval_form" model="ir.ui.view">
     <field name="name">portauth.business.approval.form</field><field name="model">portauth.business.approval</field>
-    <field name="arch" type="xml"><form create="0" delete="0"><header><button name="action_approve" string="Approve request" type="object" class="btn-primary" invisible="state != 'pending' or portauth_status != 'permit'" confirm="Approve this business request?"/><button name="action_reject" string="Reject request" type="object" class="btn-danger" invisible="state != 'pending'" confirm="Reject this business request?"/><field name="state" widget="statusbar"/></header><sheet><div class="alert alert-info" role="alert" invisible="state != 'pending' or portauth_status != 'permit'"><strong>Decision required:</strong> PortAuth permits this request. Review the operation, resource, and request details, enter a reason, then approve or reject it.</div><div class="alert alert-danger" role="alert" invisible="state != 'pending' or portauth_status == 'permit'"><strong>Approval is blocked:</strong> PortAuth did not permit this request. You may reject it, but a human cannot override the authorization result.</div><group><field name="name"/><field name="operation"/><field name="resource"/><field name="portauth_status" widget="badge"/><field name="portauth_audit_id"/><field name="decided_by"/><field name="decided_at"/></group><field name="reason" readonly="state != 'pending'" placeholder="Explain the business decision"/><field name="request_json"/></sheet></form></field>
+    <field name="arch" type="xml"><form create="0" delete="0"><header><button name="action_approve" string="Approve request" type="object" class="btn-primary" invisible="state != 'pending' or portauth_status != 'permit'" confirm="Approve this business request?"/><button name="action_reject" string="Reject request" type="object" class="btn-danger" invisible="state != 'pending'" confirm="Reject this business request?"/><field name="state" widget="statusbar"/></header><sheet><div class="alert alert-info" role="alert" invisible="state != 'pending' or portauth_status != 'permit'"><strong>Decision required:</strong> PortAuth permits this request. Review the operation, resource, and request details, enter a reason, then approve or reject it.</div><div class="alert alert-danger" role="alert" invisible="state != 'pending' or portauth_status == 'permit'"><strong>Approval is blocked:</strong> PortAuth did not permit this request. You may reject it, but a human cannot override the authorization result.</div><group><field name="name"/><field name="operation"/><field name="resource"/><field name="portauth_status" widget="badge"/><field name="portauth_audit_id"/><field name="decided_by"/><field name="decided_at"/></group><field name="reason" readonly="state != 'pending'" placeholder="Explain the business decision"/><group string="Request details"><field name="request_pretty_json" nolabel="1"/></group></sheet></form></field>
   </record>
   <record id="admin_event_list" model="ir.ui.view">
     <field name="name">portauth.admin.event.list</field><field name="model">portauth.admin.event</field>
     <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="create_date"/><field name="action"/><field name="actor_id"/><field name="credential_id"/><field name="agent_run_id"/><field name="approval_id"/><field name="detail"/></list></field>
   </record>
-  <record id="credential_action" model="ir.actions.act_window"><field name="name">Credential grants</field><field name="res_model">portauth.credential</field><field name="view_mode">list,form</field><field name="context">{'default_name': False, 'default_purpose': False, 'default_agent_goal': False, 'default_agent_id': False, 'default_audience': False, 'default_vendor_ref': False, 'default_maximum_amount': False, 'default_permissions_text': False, 'default_restriction_mode': False, 'default_constraints_json': False}</field><field name="help" type="html"><p class="o_view_nocontent_smiling_face">Create a credential grant</p><p>Choose a business purpose, then enter its scope and expiry. Issue the grant when it is ready.</p></field></record>
+  <record id="credential_action" model="ir.actions.act_window"><field name="name">Credential grants</field><field name="res_model">portauth.credential</field><field name="view_mode">list,form</field><field name="context">{'default_name': False, 'default_purpose': False, 'default_agent_goal': False, 'default_agent_id': False, 'default_audience': False, 'default_vendor_ref': False, 'default_maximum_amount': False, 'default_cumulative_amount': False, 'default_permissions_text': False, 'default_restriction_mode': False, 'default_constraints_json': False}</field><field name="help" type="html"><p class="o_view_nocontent_smiling_face">Create a credential grant</p><p>Choose a business purpose, then enter its scope and expiry. Issue the grant when it is ready.</p></field></record>
   <record id="decision_action" model="ir.actions.act_window"><field name="name">Authorization decisions</field><field name="res_model">portauth.decision</field><field name="view_mode">list,form</field></record>
   <record id="approval_action" model="ir.actions.act_window"><field name="name">Business approvals</field><field name="res_model">portauth.business.approval</field><field name="view_mode">list,form</field></record>
   <record id="admin_event_action" model="ir.actions.act_window"><field name="name">Administrative audit</field><field name="res_model">portauth.admin.event</field><field name="view_mode">list</field></record>

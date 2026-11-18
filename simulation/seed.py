@@ -71,9 +71,13 @@ def validate_buyer_binding(binding, request):
         raise IntegrationError("seed namespace/PO mapping is missing")
     if not isinstance(binding.get("database"), str) or not binding["database"]:
         raise IntegrationError("seed database is missing")
-    keys = binding.get("api_keys", {})
-    if set(keys) != set(AGENTS) or any(not isinstance(v, str) or not v for v in keys.values()) or len(set(keys.values())) != 4:
-        raise IntegrationError("four distinct role API keys are required")
+    if binding.get("agent_services") == "isolated":
+        if "api_keys" in binding:
+            raise IntegrationError("isolated bindings must not expose role API keys")
+    else:
+        keys = binding.get("api_keys", {})
+        if set(keys) != set(AGENTS) or any(not isinstance(v, str) or not v for v in keys.values()) or len(set(keys.values())) != 4:
+            raise IntegrationError("four distinct role API keys are required")
     if set(binding.get("journal_ids", {})) != {j["journal_code"] for j in request["journals"]}:
         raise IntegrationError("seed journals do not match fixtures")
     if any(type(value) is not int or value <= 0 for value in binding["journal_ids"].values()):

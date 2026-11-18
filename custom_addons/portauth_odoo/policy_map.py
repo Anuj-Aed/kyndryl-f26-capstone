@@ -18,14 +18,16 @@ POLICY_MAP = (
             "and the order total projected with the proposed price and product."
         ),
         "context_fields": (
-            "vendorRef", "amount", "priceIncreasePct", "authorizationContext", "productId", "substituteAttributes",
+            "vendorRef", "amount", "committedAmount", "priceIncreasePct", "authorizationContext", "productId",
+            "substituteAttributes",
         ),
         "constraints_checked": (
-            "Odoo sends vendorRef, amount, priceIncreasePct and authorizationContext (poId, lineId, originalPrice, "
-            "currency); the engine applies the limits the presented chain carries. Today's profiles "
-            "(portauth_chain/profiles.py) carry an approved-vendor list, an amount cap of 12000, a priceIncreasePct cap "
-            "of 5 and the signed authorizationContext values. productId and substituteAttributes are sent but no "
-            "credential constraint binds them."
+            "Odoo sends vendorRef, amount, committedAmount, priceIncreasePct and authorizationContext (poId, lineId, "
+            "originalPrice, currency); the engine applies the limits the presented chain carries. Preview checks send "
+            "committedAmount as zero, while the guarded write sends the proposed order total for cumulative accounting. "
+            "Today's profiles (portauth_chain/profiles.py) carry an approved-vendor list, an amount cap of 12000, a "
+            "priceIncreasePct cap of 5 and the signed authorizationContext values. productId and substituteAttributes "
+            "are sent but no credential constraint binds them."
         ),
         "downstream_records": (
             "The purchase order line and the purchase order totals."

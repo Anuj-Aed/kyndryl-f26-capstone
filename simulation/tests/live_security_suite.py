@@ -124,12 +124,26 @@ def run(directory):
     directory.mkdir(parents=True, mode=0o700)
     records = []
     prefix = 'security-' + uuid4().hex[:12]
-    for name in ('unregistered', 'revoked_root', 'revoked_child', 'malformed', 'unavailable', 'issuer_outage'):
+    for name in ('unregistered', 'expired_child', 'revoked_root', 'revoked_child',
+                 'malformed', 'unavailable', 'issuer_outage'):
         binding, proposal, full_chain, signers = new_case(backend, metadata['audiences'], prefix + '-' + name)
         chain = full_chain[:2]
+        expires_at = None
+        if name == 'expired_child':
+            expired = decode_unverified(chain[1])
+            now = int(datetime.now(timezone.utc).timestamp())
+            # Registration rejects credentials that are already expired. Register
+            # a briefly valid credential, then present those exact signed bytes to
+            # both receivers after their validity window closes.
+            expires_at = now + 2
+            expired.update(iat=now - 30, nbf=now - 30, exp=expires_at)
+            chain = [chain[0], sign(expired, signers['coordinator'])]
         if name != 'unregistered':
-            register_chain(full_chain)
-            register_chain(full_chain)  # Idempotent exact registration.
+            registered = chain if name == 'expired_child' else full_chain
+            register_chain(registered)
+            register_chain(registered)  # Idempotent exact registration.
+        if expires_at is not None:
+            time.sleep(max(0, expires_at - int(time.time()) + 1))
         if name == 'revoked_root':
             status, body = registry('/credentials/revoke', {'credentialId': decode_unverified(chain[0])['jti']})
             require(status == 200 and body.get('revoked') is True, 'Root revocation failed')
@@ -145,7 +159,7 @@ def run(directory):
             status, body = registry(path, {'credentialId': decode_unverified(token)['jti'],
                                         'credentialHash': hashlib.sha256(token.encode()).hexdigest()}, authenticated=False)
             require(status == 200 and body.get('active') is False, 'Ancestor revocation did not reach descendant')
-        expected = 'credential_revoked'
+        expected = 'credential_expired' if name == 'expired_child' else 'credential_revoked'
         saved = []
         probe = None
         stopped = False
@@ -214,7 +228,7 @@ def run(directory):
     records.append({'case': 'registration_auth_continuity_immutability', 'passed': True})
     backend.preflight()  # Confirms trust/service configuration was restored.
     private_json(directory / 'security-results.json', records)
-    print('7/7 security groups passed; original trust and issuer service restored', flush=True)
+    print('8/8 security groups passed; original trust and issuer service restored', flush=True)
 
 
 def main():

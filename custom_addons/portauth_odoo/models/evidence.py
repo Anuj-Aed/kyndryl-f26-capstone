@@ -6,6 +6,8 @@ import odoo
 from odoo import api, fields, models
 from odoo.exceptions import AccessError
 
+from portauth_chain.json_display import pretty_json
+
 
 class PortAuthDecision(models.Model):
     _name = "portauth.decision"
@@ -32,15 +34,28 @@ class PortAuthDecision(models.Model):
     final_outcome = fields.Selection(
         [
             ("pending", "Pending"), ("committed", "Committed"),
-            ("rolled_back", "Rolled back"), ("denied", "Denied"), ("error", "Error"),
+            ("rolled_back", "Rolled back"), ("checked", "Checked only"),
+            ("denied", "Denied"), ("error", "Error"),
         ],
         required=True, readonly=True, default="pending", index=True,
     )
     business_result_json = fields.Text(string="Committed business result", readonly=True)
+    context_pretty_json = fields.Text(string="Formatted request context", compute="_compute_pretty_json")
+    engine_response_pretty_json = fields.Text(string="Formatted engine response", compute="_compute_pretty_json")
+    business_result_pretty_json = fields.Text(string="Formatted committed result", compute="_compute_pretty_json")
+    chain_pretty_json = fields.Text(string="Formatted credential chain", compute="_compute_pretty_json")
     attempt_ids = fields.One2many("portauth.attempt", "decision_id", readonly=True)
     resolution_ids = fields.One2many("portauth.controller.resolution", "refusal_id", readonly=True)
     procurement_resolution_ids = fields.One2many(
         "portauth.controller.procurement.resolution", "refusal_id", readonly=True)
+
+    @api.depends("context_json", "engine_response_json", "business_result_json", "chain_json")
+    def _compute_pretty_json(self):
+        for decision in self:
+            decision.context_pretty_json = pretty_json(decision.context_json)
+            decision.engine_response_pretty_json = pretty_json(decision.engine_response_json)
+            decision.business_result_pretty_json = pretty_json(decision.business_result_json)
+            decision.chain_pretty_json = pretty_json(decision.chain_json)
 
     def action_begin_controller_resolution(self):
         self.ensure_one()
@@ -271,7 +286,7 @@ class PortAuthAttempt(models.Model):
         [
             ("pending", "Pending"), ("committed", "Committed"),
             ("rolled_back", "Rolled back"), ("denied", "Denied"),
-            ("error", "Error"), ("replayed", "Replayed"),
+            ("error", "Error"), ("replayed", "Replayed"), ("checked", "Checked only"),
         ],
         required=True, readonly=True, default="pending", index=True,
     )
@@ -280,6 +295,13 @@ class PortAuthAttempt(models.Model):
     detail = fields.Char(readonly=True)
     engine_audit_id = fields.Char(readonly=True)
     engine_response_json = fields.Text(readonly=True)
+    engine_response_pretty_json = fields.Text(
+        string="Formatted engine response", compute="_compute_engine_response_pretty_json")
+
+    @api.depends("engine_response_json")
+    def _compute_engine_response_pretty_json(self):
+        for attempt in self:
+            attempt.engine_response_pretty_json = pretty_json(attempt.engine_response_json)
 
     _request_unique = models.Constraint(
         "UNIQUE(request_id)", "The PortAuth attempt request ID must be unique."

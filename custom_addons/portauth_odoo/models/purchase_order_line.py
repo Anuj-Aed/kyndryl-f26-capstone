@@ -4,7 +4,7 @@ from odoo import api, fields, models
 
 from portauth_chain.po_context import ProfileError, baseline_from_chain, number, price_increase_pct
 
-from .. import evidence, guard, ingress
+from .. import guard, ingress
 
 OPERATION = "purchase_order:write_line"
 ALLOWED_FIELDS = frozenset({"price_unit", "product_id", "name"})
@@ -39,7 +39,7 @@ class PurchaseOrderLine(models.Model):
         totals = taxes._get_tax_totals_summary(base_lines, order.currency_id, order.company_id)
         return number(totals["total_amount_currency"])
 
-    def _portauth_candidate(self, vals, headers):
+    def _portauth_candidate(self, vals, headers, *, preview=False):
         def refuse(reason):
             guard.reject(OPERATION, reason, headers=headers)
 
@@ -99,6 +99,9 @@ class PurchaseOrderLine(models.Model):
         context = {
             "vendorRef": order.partner_id.ref,
             "amount": amount,
+            # A preview verifies the proposed order without reserving spend.
+            # The final protected mutation supplies the real amount here.
+            "committedAmount": 0 if preview else amount,
             "priceIncreasePct": increase,
             "authorizationContext": {
                 "poId": order.name, "lineId": str(self.id),
@@ -122,36 +125,9 @@ class PurchaseOrderLine(models.Model):
         A preview is advisory. The ordinary write method must re-derive context
         and re-authorize inside its own transaction, including revocation.
         """
-        import os
         headers = guard.request_headers(OPERATION)
-        if not ingress.is_agent(self.env.user):
-            guard.reject(OPERATION, "agent_identity_missing", headers=headers)
-        presenter = self.env.user.sudo().portauth_agent_id
-        if not presenter:
-            guard.reject(OPERATION, "agent_identity_missing", headers=headers)
-        resource, context, _, _, _ = self._portauth_candidate(vals, headers)
-        result = guard.authorize(
-            credentials=headers.chain, presenter_id=presenter, operation=OPERATION,
-            resource=resource, context=context, idempotency_key=headers.idempotency_key,
-            engine_url=os.environ.get("PORTAUTH_ENGINE_URL", "http://portauth-engine:3200"),
-            timeout=guard.VERIFIER_TIMEOUT)
-        if not result.allowed and result.decision_id:
-            evidence.record_denied_preview(
-                self.env, key=headers.idempotency_key, presenter_id=presenter,
-                operation=OPERATION, resource=resource, context=context,
-                chain=headers.chain, result=result)
-        reason = result.error or "authorization_denied"
-        for constraint in result.response.get("constraintResults", []):
-            if constraint.get("pass") is False and constraint.get("field") in {"vendorRef", "amount", "priceIncreasePct"}:
-                reason = constraint["field"]
-                break
-        unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}
-        if not result.decision_id:
-            unavailable = True
-        return {"status": "ERROR" if unavailable else ("PERMIT" if result.allowed else "DENY"),
-                "constraint": "" if result.allowed and not unavailable else reason,
-                "decision_id": result.decision_id or "", "audit_record_id": result.decision_id or "",
-                "outcome": "checked" if result.allowed and not unavailable else ("not_committed" if unavailable else "denied")}
+        resource, context, _, _, _ = self._portauth_candidate(vals, headers, preview=True)
+        return guard.preview_authorization(self.env, OPERATION, resource, context)
 
     def write(self, vals):
         if not ingress.is_agent(self.env.user):

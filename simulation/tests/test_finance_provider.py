@@ -175,6 +175,18 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(set(result), set(BINDING_FIELDS))
         seed.validate_buyer_binding(result, self.request)
 
+    def test_isolated_prepare_never_returns_role_api_keys(self):
+        full = self.odoo.providers.service.prepare(self.request)
+        public = {field: full[field] for field in BINDING_FIELDS if field != "api_keys"}
+        self.odoo.responses["prepare_isolated_scenario"] = (200, public)
+        with patch.dict(os.environ, {**ENVIRONMENT, "PORTAUTH_AGENT_SERVICES_REQUIRED": "1"}):
+            result = finance_provider.prepare(self.request)
+        url, _, _, _ = self.odoo.calls[-1]
+        self.assertTrue(url.endswith("/json/2/portauth.finance.scenario/prepare_isolated_scenario"))
+        self.assertNotIn("api_keys", result)
+        self.assertEqual(result["agent_services"], "isolated")
+        seed.validate_buyer_binding(result, self.request)
+
     def test_prepare_rejects_extra_request_keys_and_bad_responses(self):
         with self.assertRaises(IntegrationError):
             finance_provider.prepare({**self.request, "expectations": {"posted_bill_count": 1}})

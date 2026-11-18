@@ -109,6 +109,8 @@ def main():
         stage('Unit and host contracts', [py, '-m', 'unittest', 'discover', '-s', 'tests', '-v'])
         stage('Simulation and offline integration contracts', [py, '-m', 'unittest', 'discover', '-s', 'simulation/tests', '-v'])
         stage('Dependency and image pin checks', [py, '-m', 'scripts.check_pins'])
+        stage('Authorization overhead benchmark', [py, '-m', 'scripts.benchmark_odoo_authorization',
+              '--calls', '10', '--warmup', '2', '--output', str(directory / 'authorization-benchmark.json')])
         stage('Caldwell native Odoo tests', ['bash', 'scripts/test_odoo_module.sh'], native=True)
         vendor_compose = compose(vendor_project, vendor_files)
         database = 'brenner_alltests_' + uuid4().hex[:12]
@@ -134,7 +136,7 @@ def main():
         failure = 'Interrupted; acceptance did not finish.'
     except (SuiteFailure, subprocess.SubprocessError, OSError, KeyError, ValueError) as exc:
         failure = str(exc) if isinstance(exc, SuiteFailure) else type(exc).__name__ + ': suite setup or execution failed.'
-    passed = not failure and len(results) == 12 and all(row['passed'] for row in results)
+    passed = not failure and len(results) == 13 and all(row['passed'] for row in results)
     (directory / 'summary.json').write_text(json.dumps({'passed': passed, 'failure': failure, 'stages': results}, indent=2) + '\n')
     print('\n' + '=' * 72 + '\nFINAL ACCEPTANCE: ' + ('PASS' if passed else 'FAIL'), flush=True)
     for row in results:

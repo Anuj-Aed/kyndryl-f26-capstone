@@ -3,7 +3,7 @@ import json
 from unittest.mock import patch
 
 from odoo import Command, fields
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -69,7 +69,7 @@ class TestPortAuthAdministration(TransactionCase):
         grant = self.env["portauth.credential"].create({
             "name": "Keyboard replenishment UAT", "purpose": "keyboard_replenishment",
             "agent_goal": "Keep Caldwell keyboard stock replenished.",
-            "maximum_amount": 12000, "restriction_mode": "none",
+            "maximum_amount": 6000, "cumulative_amount": 12000, "restriction_mode": "none",
             "valid_until": fields.Datetime.now() + timedelta(days=2),
         })
         issued = {
@@ -85,9 +85,25 @@ class TestPortAuthAdministration(TransactionCase):
         self.assertEqual(issue.call_args.kwargs["constraints"], [
             {"type": "EnumeratedListConstraint", "field": "vendorRef", "allowed": ["V-VENDOR"]},
             {"type": "NumericLimitConstraint", "field": "amount", "operator": "lte",
-             "value": 12000.0, "currency": "USD"},
+             "value": 6000.0, "currency": "USD"},
+            {"id": "replenishment-total", "type": "CumulativeLimitConstraint",
+             "field": "committedAmount", "maxAmount": 12000.0,
+             "period": "forever", "scope": "credential"},
         ])
         self.assertEqual(grant.handoff_state, "agent_ready")
+
+    def test_keyboard_cumulative_limit_cannot_be_less_than_per_order_limit(self):
+        with self.assertRaisesRegex(
+            ValidationError, "Maximum across this credential must be at least the maximum per order"
+        ):
+            self.env["portauth.credential"].create({
+                "name": "Invalid keyboard limits",
+                "purpose": "keyboard_replenishment",
+                "maximum_amount": 6000,
+                "cumulative_amount": 5000,
+                "restriction_mode": "none",
+                "valid_until": fields.Datetime.now() + timedelta(days=2),
+            })
 
     def test_start_agent_passes_the_issued_token_privately_and_records_run_id(self):
         grant = self.env["portauth.credential"].create({

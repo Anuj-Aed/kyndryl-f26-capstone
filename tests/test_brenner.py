@@ -79,6 +79,22 @@ class BrennerTests(unittest.TestCase):
         self.assertEqual((status, result["status"], result["constraint"]), (403, "DENY", "vendorRef"))
         self.assertEqual(snapshot(self.path, self.binding)["order_count"], 0)
 
+    def test_direct_brenner_expiry_refusal_is_unchanged_and_named(self):
+        self.verifier.return_value = AuthorizationResult(False, "audit-expired", error="credential_expired")
+        status, result = self.receiver.handle("/order/check", self.body, self.chain, "expired-preview")
+        self.assertEqual((status, result["status"], result["constraint"], result["outcome"]),
+                         (403, "DENY", "credential_expired", "denied"))
+        self.assertEqual(snapshot(self.path, self.binding)["order_count"], 0)
+
+    def test_stateful_denial_reports_committed_amount(self):
+        self.verifier.return_value = AuthorizationResult(False, "audit-cumulative",
+            error="stateful_limit_exceeded", response={"statefulConstraintResults": [{
+                "type": "CumulativeLimitConstraint", "field": "committedAmount",
+                "pass": False, "expected": "<= 5245", "actual": 10490}]})
+        status, result = self.receiver.handle("/order/check", self.body, self.chain, "cumulative-preview")
+        self.assertEqual((status, result["status"], result["constraint"]),
+                         (403, "DENY", "committedAmount"))
+
     def test_delegated_identity_cannot_be_a_root(self):
         status, _ = self.accept(chain=self.chain[1:])
         self.assertEqual(status, 403)

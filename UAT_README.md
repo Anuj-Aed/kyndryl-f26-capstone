@@ -21,7 +21,8 @@ business purpose configures the technical agent and receiving systems.
 - **Credential name:** `Keyboard replenishment UAT <your initials>`
 - **Business purpose:** Replenish keyboard stock (Caldwell and Brenner)
 - **Allowed vendor:** Brenner
-- **Maximum order total:** 12000 USD
+- **Maximum per order:** 6000 USD
+- **Maximum across this credential:** 12000 USD
 - **Expiration:** choose a future date and time
 - **Agent goal:** Keep Caldwell keyboard stock replenished.
 
@@ -30,6 +31,13 @@ permissions, and standard restriction setting. Leave those generated values
 unchanged. Save the grant, review its scope, then choose **Issue credential
 now**. Confirm that the grant is **Active**. Keep the credential token private;
 you do not need to copy it.
+
+Each order must be no more than the per-order maximum. The cumulative maximum
+is shared by every order authorized with that credential over its lifetime.
+For example, with the values above, two $5,245 orders are allowed ($10,490
+combined), but a third would exceed $12,000. Any single order over $6,000 is
+denied even when cumulative budget remains. Issue a new grant when a new
+independent cumulative budget is intended.
 
 ## 3. Start the agent
 

@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from brenner.state import Store, identifier, money
 from portauth_chain.authorization import authorize
+from portauth_chain.denials import failing_constraint
 from portauth_chain.keys import kid_for
 from portauth_chain.profiles import AGENTS, BUYER_ISSUER_ID
 from portauth_chain.tokens import decode_unverified
@@ -84,6 +85,7 @@ class Receiver:
 
             total = money(data["unit_price"]) * data["quantity"]
             context = dict(vendorRef=data["vendor_ref"], amount=float(total),
+                           committedAmount=0 if route == "/order/check" else float(total),
                            priceIncreasePct=float((money(data["unit_price"]) / money(data["original_price"]) - 1) * 100),
                            authorizationContext=dict(poId=data["po_ref"], lineId=data["line_id"],
                                                      originalPrice=float(money(data["original_price"])), currency=data["currency"]))
@@ -105,15 +107,7 @@ class Receiver:
             audit_id = result.decision_id
             if not result.allowed:
                 reason = {"issuer_untrusted": "untrusted_issuer"}.get(result.error, result.error or "authorization_denied")
-                matched_constraint = False
-                for result_key in ("constraintResults", "constraint_results", "statefulResults", "stateful_results"):
-                    for constraint in result.response.get(result_key, []):
-                        if constraint.get("pass") is False and constraint.get("field") in {"vendorRef", "amount", "priceIncreasePct", "journalCode", "billId"}:
-                            reason = constraint["field"]
-                            matched_constraint = True
-                            break
-                    if matched_constraint:
-                        break
+                reason = failing_constraint(result) or reason
                 unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}
                 return finish("ERROR" if unavailable else "DENY", reason, http=503 if unavailable else 403,
                               outcome="not_committed" if unavailable else "denied")

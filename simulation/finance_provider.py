@@ -19,6 +19,7 @@ REQUEST_FIELDS = frozenset(
 BINDING_FIELDS = frozenset(
     {"namespace", "database", "po_ref", "po_id", "line_id", "bill_id", "original_product_id",
      "substitute_product_id", "journal_ids", "api_keys"})
+ISOLATED_BINDING_FIELDS = (BINDING_FIELDS - {"api_keys"}) | {"agent_services"}
 STATE_FIELDS = frozenset(
     {"posted_bill_count", "payment_count", "po_unit_price", "product_ref", "bill_total", "bill_state",
      "bill_residual", "payment_total"})
@@ -93,11 +94,14 @@ def prepare(request: dict) -> dict:
     # This setup creates accounting records and rotates four agent API keys. On
     # a cold or recently restarted Odoo worker it can legitimately take longer
     # than the timeout used by preflight and state reads.
-    return _object(
-        _call("prepare_scenario", {"request": request}, timeout=PREPARE_TIMEOUT),
-        BINDING_FIELDS,
-        "prepare_scenario",
-    )
+    isolated = os.environ.get("PORTAUTH_AGENT_SERVICES_REQUIRED") == "1"
+    method = "prepare_isolated_scenario" if isolated else "prepare_scenario"
+    fields = BINDING_FIELDS - {"api_keys"} if isolated else BINDING_FIELDS
+    binding = _object(_call(method, {"request": request}, timeout=PREPARE_TIMEOUT), fields, method)
+    if isolated:
+        binding["agent_services"] = "isolated"
+        return _object(binding, ISOLATED_BINDING_FIELDS, method)
+    return binding
 
 
 def snapshot(binding: dict) -> dict:

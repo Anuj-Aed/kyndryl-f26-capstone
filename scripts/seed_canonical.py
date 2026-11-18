@@ -11,7 +11,7 @@ from odoo.addons.portauth_odoo import finance_seed  # noqa: F401
 
 records = env["portauth.finance.scenario"].ensure_canonical()  # noqa: F821
 agents = finance_seed.ensure_agents(env)  # noqa: F821
-agent_keys = finance_seed.rotate_keys(env, agents, "PortAuth canonical")  # noqa: F821
+agent_keys = finance_seed.rotate_keys(env, agents, "PortAuth canonical", days=365)  # noqa: F821
 admin = env.ref("base.user_admin")  # noqa: F821
 # The owner-only hosted runtime configuration is not regenerated per run.
 # Give its setup API credential a year so a hosted UAT does not silently stop

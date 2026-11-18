@@ -11,6 +11,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from portauth_chain.credential_admin import (
     CredentialAdminError, introspect_credential, issue_credential, revoke_credential,
 )
+from portauth_chain.json_display import pretty_json
 
 PERMISSION = re.compile(r"^[A-Za-z0-9_]+:[A-Za-z0-9_]+$")
 
@@ -261,12 +262,18 @@ class BrennerBusinessApproval(models.Model):
     operation = fields.Char(required=True, readonly=True, index=True)
     resource = fields.Char(required=True, readonly=True)
     request_json = fields.Text(required=True, readonly=True)
+    request_pretty_json = fields.Text(string="Formatted request details", compute="_compute_request_pretty_json")
     portauth_status = fields.Selection([("permit", "Permit"), ("deny", "Deny"), ("error", "Error")], required=True, readonly=True)
     portauth_audit_id = fields.Char(readonly=True, index=True)
     state = fields.Selection([("pending", "Pending"), ("approved", "Approved"), ("rejected", "Rejected")], required=True, default="pending", readonly=True)
     decided_by = fields.Many2one("res.users", readonly=True, ondelete="restrict")
     decided_at = fields.Datetime(readonly=True)
     reason = fields.Text()
+
+    @api.depends("request_json")
+    def _compute_request_pretty_json(self):
+        for approval in self:
+            approval.request_pretty_json = pretty_json(approval.request_json)
 
     def _require_approver(self):
         if not (self.env.is_admin() or self.env.user.has_group("portauth_brenner.group_portauth_approver")):

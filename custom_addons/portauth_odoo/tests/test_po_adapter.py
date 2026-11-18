@@ -1,5 +1,7 @@
+import json
 from unittest.mock import patch
 import itertools
+import json
 
 from odoo.exceptions import AccessError
 from odoo.addons.portauth_odoo import guard, ingress
@@ -97,6 +99,7 @@ class TestPOLineAdapter(IngressCase):
         self.assertEqual(sent["context"]["authorizationContext"]["originalPrice"], 50)
         self.assertAlmostEqual(sent["context"]["priceIncreasePct"], 4.9)
         self.assertGreater(sent["context"]["amount"], 0)
+        self.assertEqual(sent["context"]["committedAmount"], sent["context"]["amount"])
 
     def test_demo_agent_cannot_rewrite_the_trusted_vendor_reference(self):
         vendor = self.line.order_id.partner_id
@@ -267,6 +270,14 @@ class TestPOLineAdapter(IngressCase):
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["status"], expected)
             self.assert_price(50)
+        permit = self.env["portauth.decision"].sudo().search([
+            ("idempotency_key", "=", self.idempotency_key("offer-preview-52.45"))], limit=1)
+        denial = self.env["portauth.decision"].sudo().search([
+            ("idempotency_key", "=", self.idempotency_key("offer-preview-53.9"))], limit=1)
+        self.assertEqual((permit.verdict, permit.final_outcome), ("permit", "checked"))
+        self.assertEqual((denial.verdict, denial.final_outcome), ("deny", "denied"))
+        self.assertEqual(json.loads(permit.context_json)["committedAmount"], 0)
+        self.assertFalse(permit.business_result_json)
         # A previous preview cannot be replayed as a business write.
         self.patch(guard, "authorize", lambda **kw: AuthorizationResult(False, "revoked-audit", error="credential_revoked"))
         response = self.write({"price_unit": 52.45})

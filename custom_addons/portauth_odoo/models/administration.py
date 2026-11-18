@@ -16,6 +16,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from portauth_chain.credential_admin import (
     CredentialAdminError, introspect_credential, issue_credential, revoke_credential,
 )
+from portauth_chain.json_display import pretty_json
 
 PERMISSION = re.compile(r"^[A-Za-z0-9_]+:[A-Za-z0-9_]+$")
 
@@ -102,8 +103,11 @@ class PortAuthCredential(models.Model):
         ("V-OTHER", "Other vendor (wrong-vendor UAT case)"),
     ], string="Allowed vendor", default="V-VENDOR")
     maximum_amount = fields.Float(
-        string="Maximum order total (USD)", default=12000.0,
-        help="The order total the agent is allowed to commit, in USD.")
+        string="Maximum per order (USD)", default=6000.0,
+        help="No single replenishment order authorized by this credential may exceed this amount.")
+    cumulative_amount = fields.Float(
+        string="Maximum across this credential (USD)", default=12000.0,
+        help="All replenishment orders combined over this credential's lifetime may not exceed this amount.")
     permissions_text = fields.Text(
         string="Technical permissions", required=True,
         default="purchase_order:write_line\nvendor_order:submit",
@@ -168,6 +172,17 @@ class PortAuthCredential(models.Model):
         if self.restriction_mode == "none":
             self.constraints_json = "[]"
 
+    @api.constrains("purpose", "maximum_amount", "cumulative_amount")
+    def _check_replenishment_limits(self):
+        for record in self.filtered(lambda item: item.purpose == "keyboard_replenishment"):
+            per_order = record.maximum_amount
+            cumulative = record.cumulative_amount
+            if (not math.isfinite(per_order) or per_order <= 0
+                    or not math.isfinite(cumulative) or cumulative <= 0):
+                raise ValidationError("Enter positive amounts for both replenishment spending limits.")
+            if cumulative < per_order:
+                raise ValidationError("Maximum across this credential must be at least the maximum per order.")
+
     def _require_admin(self):
         if not (self.env.is_admin() or self.env.user.has_group("portauth_odoo.group_portauth_credential_admin")):
             raise AccessError("Credential lifecycle actions require the PortAuth credential administrator role.")
@@ -226,12 +241,16 @@ class PortAuthCredential(models.Model):
             raise ValidationError("Constraints must be a JSON array.") from None
         constraints = extra_constraints
         if self.purpose == "keyboard_replenishment":
-            if not self.vendor_ref or not math.isfinite(self.maximum_amount) or self.maximum_amount <= 0:
-                raise ValidationError("Choose an allowed vendor and a positive USD order limit.")
+            if not self.vendor_ref:
+                raise ValidationError("Choose an allowed vendor.")
+            self._check_replenishment_limits()
             constraints = [
                 {"type": "EnumeratedListConstraint", "field": "vendorRef", "allowed": [self.vendor_ref]},
                 {"type": "NumericLimitConstraint", "field": "amount", "operator": "lte",
                  "value": self.maximum_amount, "currency": "USD"},
+                {"id": "replenishment-total", "type": "CumulativeLimitConstraint",
+                 "field": "committedAmount", "maxAmount": self.cumulative_amount,
+                 "period": "forever", "scope": "credential"},
                 *extra_constraints,
             ]
         if not isinstance(constraints, list) or any(not isinstance(item, dict) for item in constraints):
@@ -366,7 +385,7 @@ class PortAuthCredential(models.Model):
     def write(self, vals):
         if not self.env.context.get("install_mode"):
             self._require_admin()
-        protected = {"agent_id", "audience", "vendor_ref", "maximum_amount",
+        protected = {"agent_id", "audience", "vendor_ref", "maximum_amount", "cumulative_amount",
                      "permissions_text", "constraints_json", "valid_until"}
         if protected & set(vals) and any(record.state != "draft" for record in self):
             raise AccessError("Issued credential scope is immutable; revoke it and create a new grant.")
@@ -388,6 +407,7 @@ class PortAuthBusinessApproval(models.Model):
     operation = fields.Char(required=True, readonly=True, index=True)
     resource = fields.Char(required=True, readonly=True)
     request_json = fields.Text(required=True, readonly=True)
+    request_pretty_json = fields.Text(string="Formatted request details", compute="_compute_request_pretty_json")
     portauth_status = fields.Selection([
         ("permit", "Permit"), ("deny", "Deny"), ("error", "Error"),
     ], required=True, readonly=True, index=True)
@@ -398,6 +418,11 @@ class PortAuthBusinessApproval(models.Model):
     decided_by = fields.Many2one("res.users", readonly=True, ondelete="restrict")
     decided_at = fields.Datetime(readonly=True)
     reason = fields.Text()
+
+    @api.depends("request_json")
+    def _compute_request_pretty_json(self):
+        for approval in self:
+            approval.request_pretty_json = pretty_json(approval.request_json)
 
     def _require_approver(self):
         if not (self.env.is_admin() or self.env.user.has_group("portauth_odoo.group_portauth_approver")):

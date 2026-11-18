@@ -24,6 +24,26 @@ class AccountPaymentRegister(models.TransientModel):
             fingerprint_data=finance_guard.payment_fingerprint(wizard),
             action=lambda: wizard._portauth_pay(headers, bill))
 
+    def check_portauth_payment(self):
+        """Evaluate the exact payment authorization without creating a payment."""
+        headers = guard.request_headers(OPERATION)
+        if len(self) != 1 or len(self.line_ids.move_id) != 1:
+            guard.reject(OPERATION, "unsupported_payment_batch", headers=headers)
+        wizard = finance_guard.with_trusted_context(self)
+        bill = wizard.line_ids.move_id
+        wizard.check_access("write")
+        finance_guard.lock_bill(bill)
+        candidate = finance_guard.bill_candidate(bill, headers, OPERATION, expected_state="posted")
+        currency, journal, vendor = bill.currency_id, wizard.journal_id, bill.commercial_partner_id
+        if (wizard.company_id != bill.company_id or wizard.currency_id != currency
+                or wizard.partner_id.commercial_partner_id != vendor
+                or journal.type not in ("bank", "cash")
+                or currency.compare_amounts(wizard.amount, bill.amount_residual) != 0):
+            guard.reject(OPERATION, "unsupported_payment_preview", headers=headers)
+        context = {**candidate.context, "amount": wizard.amount, "journalCode": journal.code}
+        return guard.preview_authorization(
+            wizard.env, OPERATION, finance_guard.payment_resource(bill), context)
+
     def _portauth_pay(self, headers, bill):
         def refuse(reason):
             guard.reject(OPERATION, reason, headers=headers)

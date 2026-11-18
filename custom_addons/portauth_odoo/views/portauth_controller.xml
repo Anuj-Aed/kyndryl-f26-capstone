@@ -14,7 +14,7 @@
       <xpath expr="//notebook/page[1]" position="before">
         <page string="Credential chain">
           <div class="alert alert-warning" role="alert">Signed credentials are sensitive authorization evidence. This page and its export are limited to audit-role users.</div>
-          <field name="chain_json" nolabel="1"/>
+          <field name="chain_pretty_json" nolabel="1"/>
         </page>
       </xpath>
       <xpath expr="//notebook" position="inside">
