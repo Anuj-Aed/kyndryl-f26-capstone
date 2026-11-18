@@ -50,7 +50,7 @@ class ActionResult:
 
 class Backend(Protocol):
     def preflight(self) -> dict: ...
-    def prepare(self, request: dict) -> dict: ...
+    def prepare(self, request: dict, root_credential: str | None = None) -> dict: ...
     def perform(self, checkpoint: str, binding: dict, proposal: dict, chain: list[str], key: str) -> ActionResult: ...
     def check_offer(self, receiver: str, binding: dict, proposal: dict, chain: list[str], key: str) -> ActionResult: ...
     def snapshot(self, binding: dict) -> dict: ...
@@ -124,9 +124,14 @@ class LiveBackend:
         audiences = metadata.get("audiences", [])
         if not isinstance(audiences, list) or len(audiences) != 2 or len(set(audiences)) != 2:
             raise IntegrationError("W9.4 must provide two distinct receiver audiences")
-        for key in ("coordinator", "procurement", "ap", "payments"):
-            from portauth_chain.keys import load_private_jwk
-            load_private_jwk(key, self.env)
+        from agents.delegation_client import check_health, isolated_mode
+        from portauth_chain.keys import load_private_jwk
+        if isolated_mode(self.env):
+            for key in ("coordinator", "procurement", "ap", "payments"):
+                check_health(key, self.env)
+        else:
+            for key in ("coordinator", "procurement", "ap"):
+                load_private_jwk(key, self.env)
         return metadata
 
     def register_chain(self, chain):
@@ -141,10 +146,30 @@ class LiveBackend:
         except Exception:
             raise IntegrationError("Delegation registration failed; downstream actions stopped") from None
 
-    def prepare(self, request):
+    def prepare(self, request, root_credential=None):
+        if root_credential:
+            method = getattr(self.bridge, "prepare_with_credential", None)
+            if not callable(method):
+                raise IntegrationError("The configured bridge cannot use a tester-issued credential.")
+            return method(request, root_credential)
         return self.bridge.prepare(request)
 
     def rpc(self, binding, role, model, method, body, chain, key):
+        from agents.delegation_client import execute, isolated_mode
+        if isolated_mode(self.env):
+            mapping = {
+                ("procurement", "purchase.order.line", "write"): "amend",
+                ("procurement", "purchase.order.line", "check_offer"): "amend",
+                ("ap", "account.move", "action_post"): "post",
+            }
+            checkpoint = mapping.get((role, model, method))
+            if checkpoint:
+                proposal = {"unit_price": str(body.get("vals", {}).get("price_unit", "0")),
+                            "journal_code": "", "total": "0"}
+                return execute(role, {"checkpoint": checkpoint, "binding": binding, "proposal": proposal,
+                                      "chain": list(chain), "key": key},
+                               preview=method == "check_offer", environ=self.env)
+            raise IntegrationError("isolated agent service does not expose this raw RPC")
         headers = {"Authorization": "Bearer " + binding["api_keys"][role],
                    "X-Odoo-Database": binding["database"],
                    "X-PortAuth-Chain": encode_chain(chain), "Idempotency-Key": key}
@@ -152,7 +177,21 @@ class LiveBackend:
 
     def perform(self, checkpoint, binding, proposal, chain, key):
         action = "pay" if checkpoint == "pay_repeat" else checkpoint
-        if action == "amend":
+        from agents.delegation_client import execute, isolated_mode
+        if isolated_mode(self.env):
+            role = {"amend": "procurement", "accept": "procurement", "post": "ap",
+                    "pay": "payments", "remit": "payments"}.get(action)
+            if role is None:
+                raise IntegrationError("unknown simulation action")
+            payload = {"checkpoint": checkpoint, "binding": binding, "proposal": proposal,
+                       "chain": list(chain), "key": key}
+            if action in {"accept", "remit"}:
+                payload["vendor_request"] = self.bridge.vendor_request(action, binding, proposal, list(chain))
+            try:
+                status, body = execute(role, payload, environ=self.env)
+            except Exception:
+                raise IntegrationError(f"{role} agent service could not complete its action") from None
+        elif action == "amend":
             status, body = self.rpc(binding, "procurement", "purchase.order.line", "write",
                                     {"ids": [binding["line_id"]], "vals": {
                                         "product_id": binding["substitute_product_id"],
@@ -198,7 +237,17 @@ class LiveBackend:
 
     def check_offer(self, receiver, binding, proposal, chain, key):
         """Ask each receiving application for a non-mutating authorization preview."""
-        if receiver == "Odoo":
+        from agents.delegation_client import execute, isolated_mode
+        if isolated_mode(self.env):
+            payload = {"checkpoint": "amend" if receiver == "Odoo" else "accept",
+                       "binding": binding, "proposal": proposal, "chain": list(chain), "key": key}
+            if receiver == "Brenner":
+                payload["vendor_request"] = self.bridge.vendor_request("accept", binding, proposal, list(chain))
+            try:
+                status, body = execute("procurement", payload, preview=True, environ=self.env)
+            except Exception:
+                raise IntegrationError("Procurement agent service could not check the offer") from None
+        elif receiver == "Odoo":
             status, body = self.rpc(binding, "procurement", "purchase.order.line", "check_offer",
                                     {"ids": [binding["line_id"]], "vals": {
                                         "product_id": binding["substitute_product_id"],

@@ -66,7 +66,7 @@ def evaluate(task, expected, evidence):
 
 def write_report(directory: Path, rows, scenarios):
     columns = ["scenario_id", "checkpoint", "expected_status", "actual_status", "expected_constraint", "actual_constraint",
-               "passed", "failure", "decision_id", "audit_record_id", *COUNTS]
+               "decision_seconds", "passed", "failure", "decision_id", "audit_record_id", *COUNTS]
     fd = os.open(directory / "results.csv", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=columns)

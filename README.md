@@ -1,271 +1,275 @@
-# Simulation development handoff
+# Governed procurement agents with PortAuth
 
-For the current interactive and agent-first offer simulation work on this branch,
-start with [README_HANDOFF.md](README_HANDOFF.md). It covers implementation status,
-setup, validation, known limitations and suggested next work.
+This capstone project demonstrates how business agents can perform purchasing and finance work without receiving unrestricted authority. A user issues a narrowly scoped credential in Caldwell's Odoo system, four role-specific agents carry the work through a procurement chain, and both Caldwell and its fictional supplier, Brenner, independently authorize every protected action.
 
-# SUBMISSIONS
-## Progress Check (10/15)
-Done:
-- Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
-- W1.3 PortAuth baseline ([`BASELINE.md`](BASELINE.md)).
-- W1.2 enforced in CI (`python -m scripts.check_pins`, covering every workflow).
-- All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 77 tests pass.
+The current vertical slice replenishes keyboard stock. It is deterministic, auditable, and designed to fail closed. It does not call an LLM or transfer real money.
 
-Not done:
-- WBS 1.1 (Compose stack): vendor receiver.
-- WBS 1.5: wired, not yet run. `python -m scripts.live_chain_smoke --fast` in `guard.yml` sends 1 permit and 1 deny to the live verifier (≤30 s); confirm the first workflow run. `scripts.fast_smoke` is offline only and is not W1.5.
-- WBS 1.4 (Seed data): bill, journals, agent users, API keys.
-- Live acceptance (W3.7, W10.1, W10.2) is wired in `.github/workflows/integration.yml` but is pending the Person 1–4 merges; it fails at the dependency check until then. No live end-to-end completion is claimed.
-- WBS 2.6: the full deny-fixture engine check is wired into the guarded Linux workflow; it has not been run locally.
+## What the project does
 
-## Unit Test
-`test_malformed_constraint_is_rejected_not_raised`
+- A Caldwell credential administrator creates a grant in business terms:
+  - Approved vendor.
+  - Maximum amount per order.
+  - Maximum cumulative amount across the credential's lifetime.
+  - Expiration time.
+  - Business goal.
+- PortAuth issues an ES256-signed JWT credential to the Coordinator.
+- Authority is delegated through a signed, progressively narrower chain:
+  - Coordinator → Procurement.
+  - Procurement → Accounts Payable.
+  - Accounts Payable → Payments.
+- Each child role runs in its own internal service and holds only its own signing key and Odoo API credential.
+- Caldwell Odoo and Brenner independently verify the credential chain before changing their own records.
+- Odoo records authorization decisions, attempts, denials, commits, replays, and human Controller follow-up.
+- A browser timeline explains what the agents are doing and why a request was permitted or denied.
 
-- **Unit:** `check_attenuation(parent, child)` in [`portauth_chain/attenuation.py`](portauth_chain/attenuation.py). Returns `None` if the child is not wider, otherwise the reason for failure.
-- **Not Covered:** signing, keys, the real profiles, chain structure, PortAuth, the clock.
-- **Input:** 3 parents with one bad constraint each, where the child is a copy of parent:
-  - Numeric with no `operator`
-  - Cumulative with `maxAmount: "lots"`
-  - StringPattern with no `pattern`
+The normal demonstration uses a $5,245 replacement-keyboard offer. Other scenarios prove that excessive price increases, unknown issuers, disallowed bank accounts, excessive payments, expired credentials, altered credentials, and duplicate payments are handled safely.
 
-  One `subTest` each.
-- **Expected:** a reason containing `malformed`, and no exception.
-- **Check:** `assertIsNotNone(reason)` and `assertIn("malformed", reason)`. An exception errors the test.
-- **Run:** `.venv/bin/python -m unittest tests.test_attenuation.AttenuationTests.test_malformed_constraint_is_rejected_not_raised -v`
-- **Control:** the function takes plain dicts, not tokens. Each case is a dict literal, with no keys, network or Docker.
-- **Observe:** it returns a reason, not a bool. The test can tell "malformed" from "widened" from accepted, and the reason names the cause (`KeyError: 'operator'`).
-- **Next:** send the same credentials to the real engine once agent issuers exist.
+## Architecture
 
-## Integration Test
- `test_child_edits_after_parent_is_signed_do_not_leak_into_parent`
+```text
+Credential administrator
+        |
+        v
+Caldwell Odoo + PortAuth issuer
+        |
+        v
+Coordinator service --delegates--> Procurement service
+        |                                  |
+        |                                  +--> Caldwell purchase-order guard
+        |                                  +--> Brenner order receiver
+        v
+Accounts Payable service --delegates--> Payments service
+        |                                  |
+        +--> Caldwell bill guard            +--> Caldwell payment guard
+                                           +--> Brenner remittance receiver
 
-- **Components:**
-  - `profiles` builds d1 from the root.
-  - `keys` supplies the signers.
-  - `tokens` signs both links.
-  - `header` encodes and decodes the chain.
-  - `tokens` decodes the links.
-  - `attenuation` compares child to parent.
-- **Interaction:** root signed → coordinator edits d1 → d1 signed → chain sent → checked.
-- **Input:** fresh keys through an injected env; fixed `NOW`. One fault: append `V-OTHER` to d1's vendors after the root is signed.
-- **Expected:**
-  - in-memory root vendors `["V-VENDOR"]` (intermediate)
-  - received root `["V-VENDOR"]` (intermediate)
-  - received d1 `["V-VENDOR", "V-OTHER"]` (intermediate)
-  - `check_attenuation(root, d1)` names `V-OTHER` (final)
-- **Check:** `assertEqual` on the 3 lists, then `assertIn("V-OTHER", ...)`.
-- **Run:** `.venv/bin/python -m unittest tests.test_chain_integration.ChainIntegrationTests.test_child_edits_after_parent_is_signed_do_not_leak_into_parent -v` → OK (2026-10-15).
-- **Risk:** parent and child share dicts. A child edit then silently changes the parent, and the minting side sees nothing wrong.
-- **Control:** `load_private_jwk(name, environ)` and builders that take `now`. Throwaway keys, fixed clock, no stack, so the injected edit is the only variable.
-- **Observe:** every hop is plain data: dicts, JWT payloads that decode without a key, a base64url JSON header. The test can compare the root in memory, after transport, and next to the child.
-- **Failure:** with the shallow copy put back, the test fails at line 114, the first intermediate check: `['V-VENDOR', 'V-OTHER'] != ['V-VENDOR']`. The root changed before signing, so the bug is in `profiles`, not tokens, header or attenuation. Fix: `delegate()` deep-copies.
-- **Next:** run the same case against `/evaluate/batch` and expect `delegation_widened` on link 1.
+Every protected receiver derives authorization context from its own records,
+calls its own PortAuth evaluator, and persists native evidence.
+```
 
-# Agentic Procurement at Scale
+### Security boundaries
 
-Capstone prototype: agents doing procurement in Odoo under scoped PortAuth credentials. Agent PO-line writes now call PortAuth before changing Odoo. Bill/payment adapters and standing agents remain to build. The original CLI demo changes an in-memory order; the guarded demo below performs real Odoo writes.
+- Agent requests carry the complete credential chain in `X-PortAuth-Chain` and a stable `Idempotency-Key`.
+- Receivers derive vendor, price, amount, bill, journal, and state from trusted application records rather than trusting caller-provided authorization context.
+- Delegation profiles and attenuation checks prevent children from adding permissions, raising limits, extending expiry, or dropping restrictions.
+- The four hosted agent services are separate processes/containers:
+  - Coordinator holds only the Coordinator signing key and Coordinator Odoo key.
+  - Procurement holds only the Procurement signing key and Procurement Odoo key.
+  - Accounts Payable holds only the AP signing key and AP Odoo key.
+  - Payments holds only its Payments Odoo key and cannot delegate.
+- Production startup fails if all four role services are not configured. Offline tests retain an explicit in-process fallback for fast fixture testing.
+- The scenario/evidence control plane remains trusted and uses an administrative Odoo key for isolated test setup and evidence reads. It is not one of the four business agents.
+- PortAuth errors, missing evidence, timeouts, malformed headers, and uncertain results stop downstream work.
+
+More detail is available in [the product goal](docs/product-goal.md), [the simulation design](simulation/DESIGN.md), [the integration contract](simulation/INTEGRATION.md), and [the Odoo policy map](docs/odoo-policy-map.md).
+
+## Repository organization
+
+- `agents/`
+  - Role-service HTTP client/server and the small procurement demo.
+- `portauth_chain/`
+  - ES256 signing, credential profiles, wallets, delegation, attenuation, chain transport, denial diagnostics, and test fixtures.
+- `simulation/`
+  - Deterministic Caldwell/Brenner workflow, eight scenarios, role modules, service providers, browser timeline, reports, and evidence verification.
+- `custom_addons/portauth_odoo/`
+  - Caldwell Odoo module for credential administration, purchase/bill/payment enforcement, idempotency, evidence, Controller follow-up, and scenario setup.
+- `brenner/`
+  - Lightweight supplier receiver with its own state and PortAuth evaluator integration.
+- `custom_addons/portauth_brenner/`
+  - Optional Brenner Odoo implementation for the two-Odoo demonstration.
+- `docker/` and `docker-compose.yml`
+  - Pinned development images for Odoo, PostgreSQL, PortAuth, OPA, Brenner, and isolated agents.
+- `deploy/uat/`
+  - Hosted UAT Compose, Caddy, and service configuration.
+- `scripts/`
+  - Setup, seeding, live verification, benchmarks, credential administration, deployment helpers, and test orchestration.
+- `tests/` and `simulation/tests/`
+  - Host contracts, security regressions, service-isolation tests, browser/runtime contracts, and live acceptance helpers.
+- `docs/`
+  - Design decisions, integration contracts, security behavior, deployment notes, and historical implementation plans.
+- `.portauth/`
+  - Generated private keys, API credentials, run evidence, and benchmark output. It is gitignored and must never be committed or shared wholesale.
 
 ## Requirements
 
-- Docker Desktop (Compose v2)
-- Git, curl, Python 3.10+
-- Free ports 8069, 8181, 3100, 3200
+- Git.
+- Bash.
+- Python 3.10 or newer.
+- Docker Desktop or another Docker Engine with Compose v2.
+- `curl` for setup and health checks.
+- Approximately 8 GB of available memory is recommended for the complete local stack.
+- Local ports used by the main stack include `8069`, `8181`, `3100`, `3200`, `3300`, `3400`, and `8771`–`8774`.
+- On ARM systems, Docker must support emulation for the pinned `linux/amd64` OPA image.
 
-On ARM, the OPA image is amd64 and needs Docker's emulation.
+All container images, Python dependencies, GitHub Actions, and the upstream PortAuth source revision are pinned. Development passwords and API keys in Compose are intentionally local-only and are not production credentials.
 
-## Setup
+## Quick start
 
-```bash
-./scripts/setup_environment.sh
-```
-
-This builds PortAuth at pinned commit `53328ce`, starts 6 services, installs `portauth_odoo`, seeds `PO-1001`, and writes a 24 h demo credential to `.portauth/demo-credential.jwt`. Safe to rerun.
-
-Python deps for the credential tools and tests (on Windows, use `.venv\Scripts\python`):
+Run these commands from the repository root on macOS or Linux. Windows users can use the equivalent `.venv\Scripts\python.exe` interpreter and Git Bash for the shell scripts.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+export PORTAUTH_PYTHON="$PWD/.venv/bin/python"
+
+# Build, configure, seed, and start Caldwell, PortAuth, Brenner,
+# and the four isolated agent services.
+bash scripts/setup_integrated_stack.sh
+
+# Load only the integration control-plane configuration and role-service
+# client tokens. The runner does not need the agents' private signing keys.
+source .portauth/integration.env
+source .portauth/agents/client.env
+
+# Run all eight deterministic scenarios.
+python -m simulation.run --suite full --run-id local-full-$(date -u +%Y%m%dT%H%M%SZ)
 ```
 
-## Demo
+Setup is rerunnable. It creates owner-only generated files under `.portauth/`, installs or upgrades the Caldwell module, registers issuers, seeds fictional records, rotates development credentials, and waits for service health checks.
+
+### Run one scenario with a browser timeline
 
 ```bash
-python3 -m agents.procurement_demo "Ergonomic keyboard" 80    # APPROVED
-python3 -m agents.procurement_demo "Premium keyboard" 120     # BLOCKED: PortAuth denies
+source .portauth/integration.env
+source .portauth/agents/client.env
+python -m simulation.run --scenario S01 --watch --pace 1
 ```
 
-Any PortAuth error also blocks.
+The command prints a local timeline URL, normally `http://127.0.0.1:8765`. Add `--step-by-step` to pause before each setup, delegation, action, and result check. The Continue button controls presentation timing only; it cannot approve a denied business action.
 
-The smoke test checks the services, OPA, the seed, the tests, and both demo cases:
+### Verify a saved live run
 
 ```bash
-./scripts/smoke_test_environment.sh
+python -m scripts.verify_live_run .portauth/simulation/<run-id>
 ```
 
-## Buyer credentials (WBS 2)
+This independently checks signed audit records, expected action results, and Odoo business state.
 
-One root credential and three delegations (coordinator → procurement → AP → payments), each narrower than its parent.
-- Profiles: [`portauth_chain/profiles.py`](portauth_chain/profiles.py)
-- Agent wallet and delegator: [`docs/agent-wallet.md`](docs/agent-wallet.md)
-- Example root: [`examples/root-credential.json`](examples/root-credential.json)
-- PortAuth findings: [`BASELINE.md`](BASELINE.md)
+## Scenarios
 
-With the stack up:
+- `S01` — permitted replacement, supplier acceptance, bill, payment, and remittance.
+- `S02` — 7.8% price increase denied above Procurement's 5% limit.
+- `S03` — unfamiliar root issuer rejected by Brenner.
+- `S04` — payment from disallowed journal `BNK2` denied.
+- `S05` — $8,392 order and bill allowed, but payment denied above the $8,000 Payments limit.
+- `S06` — already-expired Payments credential denied without changing the system clock.
+- `S07` — altered signed credential rejected by both receivers.
+- `S08` — identical payment retry returns the original result without paying twice.
+
+Expected denials count as passing safety tests only when the recorded reason, unchanged business state, stopped downstream work, and native evidence all match the scenario contract.
+
+## Testing
+
+### Fast/offline checks
 
 ```bash
-.venv/bin/python -m portauth_chain.keys generate          # 5 keys → .portauth/keys.env (gitignored)
-source .portauth/keys.env
-.venv/bin/python -m portauth_chain.keys issuer-sql | docker compose exec -T portauth-db psql -U postgres -d portauth
-docker compose restart portauth-engine                    # reload issuer keys
-./scripts/register_buyer_issuer.sh
-.venv/bin/python -m portauth_chain.issue_root             # exit 0 = engine allowed the root
-.venv/bin/python -m portauth_chain.fixtures --root .portauth/root.jwt   # valid + 13 deny chains → .portauth/fixtures/
+python -m unittest discover -s tests -v
+python -m unittest discover -s simulation/tests -v
+python -m simulation.validate
+python -m scripts.check_pins
 ```
 
-For a real guarded PO-line demo with matching Odoo identifiers, agent registration, and public JWKS hosting:
+### Native Caldwell Odoo tests
+
+The integrated stack must be running:
 
 ```bash
-bash scripts/setup_guard_demo.sh
-source .portauth/keys.env
-.venv/bin/python -m scripts.live_guard_smoke
+bash scripts/test_odoo_module.sh
 ```
 
-The setup configures a development procurement account and rotates its demo API key. The smoke test edits the seeded RFQ and restores its initial product/price on success. Add `--exercise-outage` to test stopping and restarting the development engine. See [guard design, supported edits, and tests](docs/odoo-po-guard.md).
+The script tests a disposable database copied from the development database and restores the normal Odoo service afterward.
 
-The guarded workflow also runs the live four-link allow and the 12 engine-enforced WBS deny fixtures. The 13th, `oversized`, is enforced at Odoo ingress and is covered by `simulation.tests.live_deny_suite`:
+### Live acceptance
 
 ```bash
-source .portauth/keys.env
-.venv/bin/python -m scripts.live_chain_smoke
+source .portauth/integration.env
+source .portauth/agents/client.env
+
+python -m simulation.run --suite full --run-id acceptance-$(date -u +%Y%m%dT%H%M%SZ)
+python -m simulation.tests.live_deny_suite --run-id deny-$(date -u +%Y%m%dT%H%M%SZ)
+python -m simulation.tests.live_security_suite
 ```
 
-This checks PortAuth itself, not the full Caldwell/Brenner simulation. Live
-simulation acceptance still requires the separate WBS bridge and native
-evidence/state providers.
+See [simulation/README.md](simulation/README.md) for additional two-Odoo acceptance groups, provider contracts, report formats, recovery behavior, and platform-specific notes.
 
-## Progress Check
+## Authorization performance harnesses
 
-Done:
-- Compose stack: Odoo, 2× Postgres, PortAuth issuer + engine (pinned), OPA. Image digests pinned. Seed, setup and smoke scripts.
-- W1.3 baseline ([`BASELINE.md`](BASELINE.md)).
-- W1.2 enforced in CI (`python -m scripts.check_pins`).
-- W1.5 wired, not yet run: `python -m scripts.live_chain_smoke --fast` in `guard.yml`; `scripts.fast_smoke` is offline only and is not W1.5.
-- All 6 WBS 2 cards, offline: profiles, attenuation check, env keys (none in repo), `issue_root`, valid chain, 13 deny fixtures. 91 tests pass.
-- WBS 4, ingress in `portauth_odoo` (W4.1–W4.4): the JSON-2 hook is found and written up ([`docs/odoo-json2-hook.md`](docs/odoo-json2-hook.md)); agent writes need valid `X-PortAuth-Chain` and `Idempotency-Key` headers, else 403; protected methods read them with `ingress.current()`; agent group. Odoo tests: `scripts/test_odoo_module.sh`, also run by the smoke test.
-- After pulling this branch, re-run `./scripts/setup_environment.sh` to upgrade the dev database and add the agent group (until then every agent counts as a human).
-- W5.1–W5.3 and W6.1: shared authorization, two-second Odoo timeout, bounded denial diagnostics, and an agent PO-line model guard. Local validation: 117 Python tests, 39 Odoo tests, and signed-chain live allow/deny/outage checks.
-- Optional guarded-demo setup exports actual PO/line/baseline values and serves agent public keys. A GitHub Actions workflow runs Python, Odoo, and live guard tests after push.
+- Deterministic unit boundary:
 
-Not done:
-- WBS 1: vendor receiver (W1.1), full bill/journal/4-agent seed (W1.4), teammate README check (W1.6).
-- Live integration (W3.7, W9.4, W10.1, W10.2) is implemented and locally verified with both receivers. See [completion review](docs/cross-company-completion-review.md) and confirm hosted checks before merge.
-- Offline fixtures use `P00001`; live issuance binds actual Odoo records. The combined setup, eight live scenarios, all 13 deny fixtures, and two-receiver revocation/outage checks are documented in [simulation setup](simulation/README.md).
-- WBS 3, W5.4, W6.2–W6.4, and WBS 7–12.
+  ```bash
+  python -m scripts.benchmark_authorization
+  ```
 
-## Tests
+- Live PortAuth evaluator:
 
-Run the [evaluation-plan suite](docs/evaluation-plan.md) to produce a concise
-scorecard with targets, measurements, and PASS/FAIL/BLOCKED results:
+  ```bash
+  # Generate an active four-link benchmark fixture locally. This command is
+  # the only README workflow that loads the development signing-key bundle.
+  source .portauth/keys.env
+  python -m portauth_chain.fixtures \
+    --root .portauth/odoo-root.jwt --out .portauth/fixtures
+  python -m scripts.benchmark_live_authorization \
+    --chain .portauth/fixtures/valid.json
+  ```
+
+- End-to-end isolated-agent + Odoo + PortAuth + persisted-evidence benchmark:
+
+  ```bash
+  source .portauth/integration.env
+  source .portauth/agents/client.env
+  python -m scripts.benchmark_odoo_authorization \
+    --calls 20 --warmup 3 --output .portauth/authorization-benchmark.json
+  ```
+
+The end-to-end harness measures one credential, root plus two delegations, and the complete four-link chain. It pairs each protected preview with a trusted-record baseline. Results are environment-specific and are not production service-level objectives.
+
+## Evaluation scorecard
+
+Run the [evaluation-plan suite](docs/evaluation-plan.md) to produce a concise scorecard with targets, measurements, and `PASS`, `FAIL`, or `BLOCKED` results:
 
 ```bash
 # Component checks; no Docker required. Live targets remain NOT RUN.
-.venv/bin/python -m scripts.evaluate --offline
+python -m scripts.evaluate --offline
 
-# Full evaluation, after setting up the integrated development stack.
+# Full evaluation after setting up the integrated development stack.
 source .portauth/keys.env
 source .portauth/integration.env
-.venv/bin/python -m scripts.evaluate
+python -m scripts.evaluate
 ```
 
-Each invocation prints the path to `.portauth/evaluation/<run>/summary.md`.
-The full evaluation exercises ten complete buyer/vendor workflows, 24 signed
-attacks at both organizations, root/child revocation, 100 protected Odoo requests,
-and real authorization latency/concurrency. Missing services produce an
-incomplete report and a nonzero exit code.
+Each invocation prints the path to `.portauth/evaluation/<run>/summary.md`. The full evaluation exercises ten complete buyer/vendor workflows, 25 signed attacks at both organizations, root and child revocation, 100 protected Odoo requests, and real authorization latency/concurrency. Missing services produce an incomplete report and a nonzero exit code.
 
-The [two-company simulation](simulation/README.md) supplies Caldwell/Brenner
-CSV fixtures, eight scripted scenarios, live terminal/browser progress, and
-native-evidence assertions. Validate its data with `python3 -m simulation.validate`
-and run its offline contracts with `python3 -m unittest discover -s simulation/tests -t . -v`.
-Live execution depends on completed WBS services and the documented seed/evidence bridge.
-
-```bash
-.venv/bin/python -m unittest discover -s tests -v
-```
-
-## Unit Tests
-
-- `test_attenuation.py`: `check_attenuation`, a pure function, fed hand-written claim dicts.
-- `test_keys.py`: key generate/load/sign through an injected env. Also scans the repo for private keys.
-- `test_issue_root.py`: `issue_root` with HTTP stubbed.
-- `test_procurement_demo.py`: prototype CLI with PortAuth mocked.
-- `test_profiles.py`: root profile and Friday expiry, with a fixed clock. Its delegation tests also call `check_attenuation`, so those count as component tests.
-
-Bugs found and fixed:
-- The mirror accepted a widening when the parent's list was `[]`, because Python treats it as false.
-- It crashed on malformed constraints.
-
-### `test_malformed_constraint_is_rejected_not_raised`
-
-- **Unit:** `check_attenuation(parent, child)` in [`portauth_chain/attenuation.py`](portauth_chain/attenuation.py). Returns `None` if the child is no wider, else the reason.
-- **Outside the test:** signing, keys, the real profiles, chain structure, PortAuth, the clock.
-- **Input:** 3 parents with one bad constraint each, child = copy of parent:
-  - Numeric with no `operator`
-  - Cumulative with `maxAmount: "lots"`
-  - StringPattern with no `pattern`
-
-  One `subTest` each.
-- **Expected:** a reason containing `malformed`, and no exception.
-- **Check:** `assertIsNotNone(reason)` and `assertIn("malformed", reason)`. An exception errors the test.
-- **Run:** `.venv/bin/python -m unittest tests.test_attenuation.AttenuationTests.test_malformed_constraint_is_rejected_not_raised -v` → OK (2026-10-15).
-- **Control:** the function takes plain dicts, not tokens. Each case is a dict literal, with no keys, network or Docker.
-- **Observe:** it returns a reason, not a bool. The test can tell "malformed" from "widened" from accepted, and the reason names the cause (`KeyError: 'operator'`).
-- **Failure:** before the fix: `FAILED (errors=3)`, with `KeyError: 'operator'`, `ValueError: could not convert string to float: 'lots'`, `KeyError: 'pattern'`. Fix: catch the error and return `malformed constraint (...)`. This fails closed and is stricter than PortAuth.
-- **Next:** send the same credentials to the real engine once agent issuers exist.
-
-## Integration Tests
-
-- `test_chain_integration.py` (4 tests): a chain goes profiles → keys → tokens (sign) → header (transport) → tokens (decode) → attenuation. Each test checks every hop: header size and tokens, per-link signature, decoded = minted, link continuity, per-link reason.
-- `test_fixtures.py`: the valid chain and 13 deny fixtures, run through `tests/chain_oracle.py`, an offline copy of PortAuth's check order.
-- `scripts/smoke_test_environment.sh`: CLI against the live engine. Needs Docker; not run for this branch.
-
-Bug found and fixed: the delegation builders shallow-copied constraints, so editing a child also edited its parent. Not covered yet: the real engine as receiver.
-
-### `test_child_edits_after_parent_is_signed_do_not_leak_into_parent`
-
-- **Components:**
-  - `profiles` builds d1 from the root.
-  - `keys` supplies the signers.
-  - `tokens` signs both links.
-  - `header` encodes and decodes the chain.
-  - `tokens` decodes the links.
-  - `attenuation` compares child to parent.
-- **Interaction:** root signed → coordinator edits d1 → d1 signed → chain sent → checked.
-- **Input:** fresh keys through an injected env; fixed `NOW`. One fault: append `V-OTHER` to d1's vendors after the root is signed.
-- **Expected:**
-  - in-memory root vendors `["V-VENDOR"]` (intermediate)
-  - received root `["V-VENDOR"]` (intermediate)
-  - received d1 `["V-VENDOR", "V-OTHER"]` (intermediate)
-  - `check_attenuation(root, d1)` names `V-OTHER` (final)
-- **Check:** `assertEqual` on the 3 lists, then `assertIn("V-OTHER", ...)`.
-- **Run:** `.venv/bin/python -m unittest tests.test_chain_integration.ChainIntegrationTests.test_child_edits_after_parent_is_signed_do_not_leak_into_parent -v` → OK (2026-10-15).
-- **Risk:** parent and child share dicts. A child edit then silently changes the parent, and the minting side sees nothing wrong.
-- **Control:** `load_private_jwk(name, environ)` and builders that take `now`. Throwaway keys, fixed clock, no stack, so the injected edit is the only variable.
-- **Observe:** every hop is plain data: dicts, JWT payloads that decode without a key, a base64url JSON header. The test can compare the root in memory, after transport, and next to the child.
-- **Failure:** with the shallow copy put back, the test fails at line 114, the first intermediate check: `['V-VENDOR', 'V-OTHER'] != ['V-VENDOR']`. The root changed before signing, so the bug is in `profiles`, not tokens, header or attenuation. Fix: `delegate()` deep-copies.
-- **Next:** run the same case against `/evaluate/batch` and expect `delegation_widened` on link 1.
-
-## Ops
+## Operations
 
 ```bash
 docker compose ps
 docker compose logs -f portauth-engine
-docker compose stop        # keeps data
-docker compose down -v     # deletes DB volumes; rerun setup after
+docker compose stop        # Preserve local volumes.
+docker compose down        # Remove containers; preserve named volumes.
+docker compose down -v     # Destructive: delete development database volumes.
 ```
 
-Pins live in [`docker-compose.yml`](docker-compose.yml), [`scripts/fetch_portauth.sh`](scripts/fetch_portauth.sh) and [`docker/portauth/source.sha256`](docker/portauth/source.sha256). Credentials are dev-only, and services bind to localhost.
+Use `docker compose -f deploy/uat/docker-compose.agents.yml ps` for the isolated role services. Do not use `down -v` if local test records must be retained.
 
-AI tools were used to assist with creating this project and documentation. All AI-generated content was reviewed and validated by the project team.
+## Known limitations
+
+- The agents are deterministic Python workflows, not independent LLMs or general-purpose autonomous agents.
+- Supplier offers and inventory needs are scripted fixtures; there is no continuous inventory-monitoring loop.
+- The hosted first slice performs the order/offer portion of the story; the full local scenario suite also exercises bills, payments, and remittance.
+- No real bank transfer, shipment, fulfillment, or external reconciliation occurs.
+- The control plane is trusted for test setup and evidence reads and retains an Odoo administrative credential. Business-agent signing keys and role API keys remain isolated from it.
+- The project is a capstone prototype. Development Compose credentials, local HTTP service tokens, and single-host deployment patterns require production hardening before real use.
+- Benchmarks use non-mutating authorization previews for repeatable measurements; they do not benchmark business mutation time.
+- Generated evidence can contain credential chains and business identifiers. Keep `.portauth/` private.
+- Some documents under `docs/superpowers/plans/` describe historical implementation stages; this README and `simulation/README.md` describe current operation.
+
+## Credits and attribution
+
+- [Kyndryl's AI Agent Portable Authorization project](https://github.com/kyndryl-open-source/aiagent-portable-authorization) supplies the PortAuth issuer/evaluator design and implementation. This repository builds a pinned upstream revision and carries local integration extensions; see `docker/portauth/source.sha256` and `scripts/fetch_portauth.sh`.
+- [Odoo](https://www.odoo.com/) provides the buyer and optional supplier business applications.
+- [Open Policy Agent](https://www.openpolicyagent.org/) and [PostgreSQL](https://www.postgresql.org/) are used by the local authorization and application stacks.
+- Project architecture, integration, tests, documentation, and UAT work were created by the capstone team.
+- Generative-AI coding assistants, including OpenAI Codex and Claude Code, assisted with implementation, debugging, tests, and documentation. Team members reviewed and validated AI-assisted work through automated tests and live acceptance runs.
+
+When reusing third-party components, retain their upstream copyright and license notices. No generated credentials, private keys, API keys, or private run evidence belong in source control.

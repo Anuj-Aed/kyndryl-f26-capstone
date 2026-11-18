@@ -1,0 +1,12 @@
+services:
+  odoo:
+    env_file:
+      - .portauth/agent-runtime.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command:
+      - odoo
+      - --database=portauth_test
+      - --db-filter=^portauth_test$
+      - --no-database-list
+      - --proxy-mode

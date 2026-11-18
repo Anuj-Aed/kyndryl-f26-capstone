@@ -3,12 +3,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from simulation.events import private_json
+from evaluation.cases import ADVERSARIAL_CASES
+from portauth_chain.fixtures import DENY_FIXTURES
 
 TARGETS = {
     "functional": ("Functional credential lifecycle (component tests)", "100% of 20+ cases"),
-    "attack_contracts": ("Signed adversarial fixture contracts (offline)", "All 24 attacks rejected"),
+    "attack_contracts": ("Signed adversarial fixture contracts (offline)",
+                         f"All {len(ADVERSARIAL_CASES)} attacks rejected"),
     "workflows": ("Manufacturer/vendor end-to-end workflows", "10/10 complete"),
-    "boundary_denials": ("Existing Odoo payment-boundary deny suite", "13/13 refused; unchanged state"),
+    "boundary_denials": ("Existing Odoo payment-boundary deny suite",
+                         f"{len(DENY_FIXTURES)}/{len(DENY_FIXTURES)} refused; unchanged state"),
     "rejection": ("Unauthorized, expired and revoked credentials", "100% rejection"),
     "escalation": ("Privilege escalation", "0 successes in 20+ adversarial cases"),
     "organizations": ("Independent organizational environments", "Both Odoo and Brenner verified"),

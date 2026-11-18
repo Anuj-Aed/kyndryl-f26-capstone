@@ -24,3 +24,14 @@
 
 !docker/portauth/extensions/
 !docker/portauth/extensions/**
+
+# Four isolated role-service image. Keep its context intentionally narrow.
+!docker/agents/
+!docker/agents/**
+!requirements.txt
+!agents/
+!agents/**
+!portauth_chain/
+!portauth_chain/**
+!simulation/
+!simulation/**

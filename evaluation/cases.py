@@ -1,7 +1,8 @@
 """Additional signed attacks, shared by offline contracts and live evaluation.
 
-Keep the original WBS fixtures unchanged: their named 13-case suite is a public
-contract. This matrix expands it to 24 engine-level attacks.
+The matrix starts with every engine-applicable boundary fixture and extends it
+with focused delegation attacks. Counts are derived by the runner so adding a
+fixture cannot leave an outdated acceptance threshold behind.
 """
 from portauth_chain.fixtures import DENY_FIXTURES, INGRESS_ENFORCED, DenyFixture, _mutating
 

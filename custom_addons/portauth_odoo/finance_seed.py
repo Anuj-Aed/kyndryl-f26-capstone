@@ -23,7 +23,7 @@ AGENT_LOGINS = {
     "payments": "portauth-payments",
 }
 ROLE_GROUPS = {
-    "coordinator": (),
+    "coordinator": ("purchase.group_purchase_user",),
     "procurement": ("purchase.group_purchase_user",),
     "ap": ("account.group_account_invoice",),
     "payments": ("account.group_account_invoice",),
@@ -241,7 +241,7 @@ def _create_product(env, row, namespace):
     return product.product_tmpl_id.product_variant_id
 
 
-def create_scenario(env, request):
+def create_scenario(env, request, *, issue_agent_keys=True):
     """Create one isolated namespace: PO, matching draft bill, journals, keys and the scenario row."""
     plan = _validated(env, request)
     namespace = plan["namespace"]
@@ -274,20 +274,24 @@ def create_scenario(env, request):
     })
     journals = {row["journal_code"]: ensure_journal(env, row["journal_code"], row["name"])
                 for row in plan["journals"]}
-    keys = rotate_keys(env, ensure_agents(env), "PortAuth simulation " + namespace)
+    agents = ensure_agents(env)
+    keys = rotate_keys(env, agents, "PortAuth simulation " + namespace) if issue_agent_keys else None
     env["portauth.finance.scenario"].create({
         "namespace": namespace, "po_id": order.id, "line_id": line.id, "bill_id": bill.id,
         "original_product_id": original.id, "substitute_product_id": substitute.id,
         "original_product_ref": plan["original"]["product_ref"],
+        "original_price": plan["original_price"],
         "substitute_product_ref": plan["substitute"]["product_ref"],
     })
-    return {
+    result = {
         "namespace": namespace, "database": env.cr.dbname, "po_ref": order.name,
         "po_id": order.id, "line_id": line.id, "bill_id": bill.id,
         "original_product_id": original.id, "substitute_product_id": substitute.id,
         "journal_ids": {code: journal.id for code, journal in journals.items()},
-        "api_keys": keys,
     }
+    if keys is not None:
+        result["api_keys"] = keys
+    return result
 
 
 def active_payments(bill):

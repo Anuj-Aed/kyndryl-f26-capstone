@@ -87,11 +87,22 @@ class Task:
         self.wait_step(role='Caldwell / ' + names[parent_role], label='Pass limited permission to ' + names[child_role],
                        message=notes[child_role] + ' All earlier restrictions still apply; the next team cannot grant itself more authority.',
                        kind='delegation')
-        wallet = Wallet(list(self.chain), parent_role, load_private_jwk(parent_role, self.environ))
-        now = datetime.now(timezone.utc)
-        profile = builder(wallet.parent_claims, now, **profile_fields)
-        Delegator(wallet).mint_child(AGENTS[child_role], profile["permissions"], profile["constraints"], now, profile["exp"])
-        self.chain = list(wallet.chain)
+        from agents.delegation_client import delegate as remote_delegate, is_configured
+        if is_configured(parent_role, self.environ):
+            bill_id = profile_fields.get("bill_id") if parent_role == "procurement" else None
+            self.chain = remote_delegate(
+                parent_role, self.chain, bill_id=bill_id, environ=self.environ)
+            if decode_unverified(self.chain[-1]).get("sub") != AGENTS[child_role]:
+                raise IntegrationError("delegation service returned the wrong child identity")
+        else:
+            # Local mode remains available for unit tests and offline fixture
+            # generation. Hosted deployments configure role-owned services.
+            wallet = Wallet(list(self.chain), parent_role, load_private_jwk(parent_role, self.environ))
+            now = datetime.now(timezone.utc)
+            profile = builder(wallet.parent_claims, now, **profile_fields)
+            Delegator(wallet).mint_child(
+                AGENTS[child_role], profile["permissions"], profile["constraints"], now, profile["exp"])
+            self.chain = list(wallet.chain)
         # Unknown-root probes deliberately reach the receiver without trying to
         # activate their untrusted authority in Caldwell's registry.
         from portauth_chain.profiles import BUYER_ISSUER_ID
@@ -104,7 +115,11 @@ class Task:
         self.wait_step(role=role, label=ACTION_LABELS[checkpoint], message=description,
                        kind='action', receiver=receiver)
         logical_action = "pay" if checkpoint == "pay_repeat" else checkpoint
-        key = "sim:" + hashlib.sha256(f"{self.binding['namespace']}:{receiver}:{logical_action}".encode()).hexdigest()[:40]
+        # Keep the run identifier readable in native authorization decisions so
+        # a UAT auditor can find this action chain without private runtime files.
+        run_id = self.binding['namespace'].rsplit('-', 1)[0]
+        suffix = hashlib.sha256(f"{self.binding['namespace']}:{receiver}:{logical_action}".encode()).hexdigest()[:16]
+        key = f"sim:{run_id}:{receiver.lower()}:{logical_action}:{suffix}"
         before = checked_snapshot(self.backend, self.binding)
         self.events.emit(self.id, role, "START", description, checkpoint=checkpoint, receiver=receiver, idempotency_key=key)
         if self.pace:

@@ -178,13 +178,10 @@ def _constraint(result) -> str:
     # the attacker-supplied field name. Preserve the engine diagnostic.
     if result.error == "constraint_unknown":
         return result.error
-    response = result.response if isinstance(result.response, dict) else {}
-    rows = [row for name in ("constraintResults", "statefulConstraintResults")
-            for row in (response.get(name) if isinstance(response.get(name), list) else [])]
-    if isinstance(rows, list):
-        for row in rows:
-            if isinstance(row, dict) and row.get("pass") is False and isinstance(row.get("field"), str):
-                return row["field"][:200]
+    from portauth_chain.denials import failing_constraint
+    name = failing_constraint(result)
+    if name:
+        return name[:200]
     return (result.error or "")[:200]
 
 
@@ -210,6 +207,32 @@ def _record_engine_result(registry, decision_id: int, result, *, attempt_id: int
 
     _own_cursor(registry, transaction)
     return verdict, outcome, constraint
+
+
+def record_preview(env, *, key: str, presenter_id: str, operation: str,
+                   resource: str, context: dict, chain: tuple[str, ...], result) -> str:
+    """Persist a non-mutating permit, denial, or error as a checked decision."""
+    fingerprint = _fingerprint(presenter_id, operation, resource, context, chain)
+    decision, inserted = _claim(
+        env.registry, key=key, presenter_id=presenter_id, operation=operation,
+        resource=resource, context=context, chain=chain, fingerprint=fingerprint)
+    if decision["request_fingerprint"] != fingerprint:
+        raise ValueError("Preview idempotency key was reused for another request")
+    if not inserted:
+        return decision["name"]
+    attempt_id = _new_attempt(env.registry, decision["id"], detail="Non-mutating authorization preview")
+    verdict, outcome, _ = _record_engine_result(
+        env.registry, decision["id"], result, attempt_id=attempt_id, context=context)
+    if verdict == "permit":
+        outcome = "checked"
+    _finish(env.registry, decision["id"], attempt_id, outcome,
+            "Non-mutating authorization preview; no purchase order changed")
+    return decision["name"]
+
+
+def record_denied_preview(env, **values) -> str:
+    """Backward-compatible alias for older callers."""
+    return record_preview(env, **values)
 
 
 def _finish(registry, decision_id: int, attempt_id: int, outcome: str, detail: str | None = None):

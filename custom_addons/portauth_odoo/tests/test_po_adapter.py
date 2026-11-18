@@ -1,5 +1,7 @@
+import json
 from unittest.mock import patch
 import itertools
+import json
 
 from odoo.exceptions import AccessError
 from odoo.addons.portauth_odoo import guard, ingress
@@ -97,6 +99,7 @@ class TestPOLineAdapter(IngressCase):
         self.assertEqual(sent["context"]["authorizationContext"]["originalPrice"], 50)
         self.assertAlmostEqual(sent["context"]["priceIncreasePct"], 4.9)
         self.assertGreater(sent["context"]["amount"], 0)
+        self.assertEqual(sent["context"]["committedAmount"], sent["context"]["amount"])
 
     def test_demo_agent_cannot_rewrite_the_trusted_vendor_reference(self):
         vendor = self.line.order_id.partner_id
@@ -267,10 +270,38 @@ class TestPOLineAdapter(IngressCase):
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["status"], expected)
             self.assert_price(50)
+        permit = self.env["portauth.decision"].sudo().search([
+            ("idempotency_key", "=", self.idempotency_key("offer-preview-52.45"))], limit=1)
+        denial = self.env["portauth.decision"].sudo().search([
+            ("idempotency_key", "=", self.idempotency_key("offer-preview-53.9"))], limit=1)
+        self.assertEqual((permit.verdict, permit.final_outcome), ("permit", "checked"))
+        self.assertEqual((denial.verdict, denial.final_outcome), ("deny", "denied"))
+        self.assertEqual(json.loads(permit.context_json)["committedAmount"], 0)
+        self.assertFalse(permit.business_result_json)
         # A previous preview cannot be replayed as a business write.
         self.patch(guard, "authorize", lambda **kw: AuthorizationResult(False, "revoked-audit", error="credential_revoked"))
         response = self.write({"price_unit": 52.45})
         self.assertEqual(response.status_code, 403)
+        self.assert_price(50)
+
+    def test_offer_check_names_failed_vendor_constraint(self):
+        denied = AuthorizationResult(False, "audit-vendor", error="constraint_failed", response={
+            "constraintResults": [{"pass": False, "field": "vendorRef",
+                                   "expected": "V-VENDOR", "actual": "V-OTHER"}]})
+        with patch.object(guard, "authorize", return_value=denied):
+            response = self.call(self.agent_key, "purchase.order.line", "check_offer", {
+                "ids": [self.line.id], "vals": {"price_unit": 52.45}},
+                chain=self.valid_chain(), key="offer-preview-wrong-vendor")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "DENY")
+        self.assertEqual(response.json()["constraint"], "vendorRef")
+        evidence = self.env["portauth.decision"].sudo().search([
+            ("idempotency_key", "=", self.idempotency_key("offer-preview-wrong-vendor"))], limit=1)
+        self.assertTrue(evidence)
+        self.assertEqual((evidence.verdict, evidence.failing_constraint, evidence.final_outcome),
+                         ("deny", "vendorRef", "denied"))
+        self.assertEqual(evidence.engine_audit_id, "audit-vendor")
+        self.assertIn(self.valid_chain()[0], evidence.chain_json)
         self.assert_price(50)
 
     def test_offer_check_requires_authentication_and_valid_headers(self):

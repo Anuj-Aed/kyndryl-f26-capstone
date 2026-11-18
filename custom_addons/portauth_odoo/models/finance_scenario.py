@@ -12,6 +12,7 @@ BINDING_FIELDS = (
     "namespace", "database", "po_ref", "po_id", "line_id", "bill_id",
     "original_product_id", "substitute_product_id", "journal_ids", "api_keys",
 )
+ISOLATED_BINDING_FIELDS = tuple(field for field in BINDING_FIELDS if field != "api_keys")
 STATE_FIELDS = (
     "posted_bill_count", "payment_count", "po_unit_price", "product_ref",
     "bill_total", "bill_state", "bill_residual", "payment_total",
@@ -32,6 +33,7 @@ class PortAuthFinanceScenario(models.Model):
     original_product_id = fields.Many2one("product.product")
     substitute_product_id = fields.Many2one("product.product")
     original_product_ref = fields.Char()
+    original_price = fields.Float()
     substitute_product_ref = fields.Char()
 
     def _require_admin(self):
@@ -49,12 +51,48 @@ class PortAuthFinanceScenario(models.Model):
         binding = finance_seed.create_scenario(self.env, request)
         return {field: binding[field] for field in BINDING_FIELDS}
 
+    @api.model
+    def prepare_isolated_scenario(self, request):
+        """Seed records without returning or rotating any agent credential."""
+        self._require_admin()
+        binding = finance_seed.create_scenario(self.env, request, issue_agent_keys=False)
+        return {field: binding[field] for field in ISOLATED_BINDING_FIELDS}
+
     @api.readonly
     @api.model
     def scenario_state(self, namespace):
         self._require_admin()
         state = finance_seed.scenario_state(self.env, namespace)
         return {field: state[field] for field in STATE_FIELDS}
+
+    @api.readonly
+    @api.model
+    def benchmark_baseline(self, namespace, stage):
+        """Read the trusted records used by a stage without invoking PortAuth.
+
+        This administrator-only method is the control path for the latency
+        harness. It performs no business mutation and returns no record data.
+        """
+        self._require_admin()
+        if stage not in ("single", "two_delegations", "complete_chain"):
+            raise AccessError("Unknown authorization benchmark stage.")
+        scenario = self.search([("namespace", "=", namespace)], limit=1)
+        if not scenario:
+            raise AccessError("Unknown authorization benchmark namespace.")
+        line, bill = scenario.line_id, scenario.bill_id
+        if stage == "single":
+            values = (line.id, line.order_id.id, line.order_id.partner_id.ref,
+                      line.order_id.currency_id.name, line.price_unit)
+        elif stage == "two_delegations":
+            values = (bill.id, bill.partner_id.id, bill.amount_total,
+                      bill.invoice_line_ids.purchase_line_id.id)
+        else:
+            journal = self.env["account.journal"].search([
+                ("code", "=", "BNK1"), ("company_id", "=", bill.company_id.id)], limit=1)
+            values = (bill.id, bill.amount_residual, bill.currency_id.name, journal.id)
+        if not all(value is not None for value in values):
+            raise AccessError("Authorization benchmark records are incomplete.")
+        return True
 
     @api.readonly
     @api.model

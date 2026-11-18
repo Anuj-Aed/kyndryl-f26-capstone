@@ -1,0 +1,39 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DeleteOnlyTheUatLightsailResources",
+      "Effect": "Allow",
+      "Action": [
+        "lightsail:DeleteInstance",
+        "lightsail:DetachStaticIp",
+        "lightsail:ReleaseStaticIp"
+      ],
+      "Resource": [
+        "arn:aws:lightsail:us-east-2:390844784378:Instance/1f5edfa7-c5ae-45e7-b3a2-f1b41bd29ecf",
+        "arn:aws:lightsail:us-east-2:390844784378:StaticIp/e720c20c-ea90-4f83-8528-38a272a75fe8"
+      ]
+    },
+    {
+      "Sid": "ReadTheUatStaticIpAttachmentState",
+      "Effect": "Allow",
+      "Action": "lightsail:GetStaticIp",
+      "Resource": "*"
+    },
+    {
+      "Sid": "CreateOnlyThisFunctionLogGroup",
+      "Effect": "Allow",
+      "Action": "logs:CreateLogGroup",
+      "Resource": "arn:aws:logs:us-east-1:390844784378:*"
+    },
+    {
+      "Sid": "WriteOnlyThisFunctionLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:us-east-1:390844784378:log-group:/aws/lambda/uat-credit-enforcer:*"
+    }
+  ]
+}

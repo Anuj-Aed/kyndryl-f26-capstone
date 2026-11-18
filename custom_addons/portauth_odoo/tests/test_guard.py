@@ -47,12 +47,12 @@ class TestAuthorizationGuard(TransactionCase):
             return guard.require_authorized(self.env(user=self.actor.id), "purchase_order:write_line", "/po/1",
                                             {"amount": 52.45})
 
-    def test_trusted_identity_and_two_second_timeout(self):
+    def test_trusted_identity_and_bounded_timeout(self):
         with patch.object(guard, "authorize", return_value=AuthorizationResult(True, "audit-1")) as verifier:
             self.assertEqual(self.call_guard().decision_id, "audit-1")
         verifier.assert_called_once()
         args = verifier.call_args.kwargs
-        self.assertEqual(args["timeout"], 2.0)
+        self.assertEqual(args["timeout"], guard.VERIFIER_TIMEOUT)
         self.assertEqual(args["presenter_id"], "agent:buyer-procurement")
         self.assertEqual(args["credentials"], self.headers.chain)
         self.assertEqual(args["idempotency_key"], self.headers.idempotency_key)
@@ -62,7 +62,7 @@ class TestAuthorizationGuard(TransactionCase):
             with self.assertRaisesRegex(AccessError, "decision_id=unavailable.*verifier_unavailable"):
                 self.call_guard()
         transport.assert_called_once()
-        self.assertEqual(transport.call_args.kwargs["timeout"], 2.0)
+        self.assertEqual(transport.call_args.kwargs["timeout"], guard.VERIFIER_TIMEOUT)
 
     def test_connection_refused_raises_access_error_without_retry(self):
         with patch("portauth_chain.authorization.request.urlopen", side_effect=URLError("refused")) as transport:
@@ -78,7 +78,7 @@ class TestAuthorizationGuard(TransactionCase):
                 self.rfile.read(int(self.headers["Content-Length"]))
                 self.send_response(200)
                 self.end_headers()
-                release.wait(5)
+                release.wait(guard.VERIFIER_TIMEOUT + 2)
 
             def log_message(self, *args):
                 pass
@@ -92,8 +92,8 @@ class TestAuthorizationGuard(TransactionCase):
                 with self.assertRaisesRegex(AccessError, "verifier_unavailable"):
                     self.call_guard()
             elapsed = time.monotonic() - start
-            self.assertGreaterEqual(elapsed, 1.8)
-            self.assertLess(elapsed, 4)
+            self.assertGreaterEqual(elapsed, guard.VERIFIER_TIMEOUT - 0.2)
+            self.assertLess(elapsed, guard.VERIFIER_TIMEOUT + 2)
         finally:
             release.set()
             server.shutdown()

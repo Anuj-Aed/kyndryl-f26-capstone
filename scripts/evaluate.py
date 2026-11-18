@@ -15,7 +15,9 @@ import subprocess
 import unittest
 from uuid import uuid4
 
+from evaluation.cases import ADVERSARIAL_CASES
 from evaluation.report import LIVE_METRICS, counted, new_report, write_report
+from portauth_chain.fixtures import DENY_FIXTURES
 from simulation.events import print_progress
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +25,11 @@ FUNCTIONAL_MODULES = (
     "tests.test_issue_root", "tests.test_profiles", "tests.test_wallet",
     "tests.test_chain_integration", "tests.test_brenner",
 )
+SIGNED_ATTACKS = len(ADVERSARIAL_CASES)
+BOUNDARY_CASES = len(DENY_FIXTURES)
+ATTACK_EVALUATIONS = SIGNED_ATTACKS * 2
+REVOCATION_EVALUATIONS = 4
+REJECTION_EVALUATIONS = ATTACK_EVALUATIONS + REVOCATION_EVALUATIONS + BOUNDARY_CASES
 
 
 class CaseResults(unittest.TextTestResult):
@@ -54,7 +61,6 @@ def component_tests(modules, log, minimum):
 
 
 def boundary_denials(directory):
-    from portauth_chain.fixtures import DENY_FIXTURES
     from scripts.verify_live_run import verify_run
     from simulation.tests.live_deny_suite import main as deny_main
     name = "boundary-" + uuid4().hex[:12]
@@ -65,7 +71,7 @@ def boundary_denials(directory):
         with (run_dir / "results.csv").open(encoding="utf-8", newline="") as stream:
             results = {row["checkpoint"]: row["passed"] == "True" for row in csv.DictReader(stream)}
     rows = [{"case": fixture.name, "passed": results.get(fixture.name, False)} for fixture in DENY_FIXTURES]
-    metric = counted(sum(r["passed"] for r in rows), len(rows), 13, 100)
+    metric = counted(sum(r["passed"] for r in rows), len(rows), BOUNDARY_CASES, 100)
     if code != 0 or verify_run(run_dir, environ=os.environ):
         metric["status"] = "FAIL"
         metric["detail"] = "Boundary execution or independent audit/state verification failed; see private/run.log."
@@ -115,12 +121,13 @@ def run_live(directory, log, record):
         boundary = stage("boundary_denials", lambda: boundary_denials(stage_dir("boundary")))
 
     attacks, controls = [], {}
-    print_progress("Evaluating 24 signed attacks at both organizations...")
+    print_progress(f"Evaluating {SIGNED_ATTACKS} signed attacks at both organizations...")
     try:
         attacks, controls = live.attacks(backend, metadata, stage_dir("attacks"))
-        metric = counted(sum(r["passed"] for r in attacks), len(attacks), 48, 100)
+        metric = counted(sum(r["passed"] for r in attacks), len(attacks), ATTACK_EVALUATIONS, 100)
         permits = sum(r["unexpected_permit"] for r in attacks)
-        metric["observed"] = f"{permits} unexpected permits; {sum(r['passed'] for r in attacks)}/48 verified denials (24 distinct attacks)"
+        metric["observed"] = (f"{permits} unexpected permits; {sum(r['passed'] for r in attacks)}/"
+                              f"{ATTACK_EVALUATIONS} verified denials ({SIGNED_ATTACKS} distinct attacks)")
         record("escalation", metric, attacks)
     except Exception as exc:
         record("escalation", {"status": "FAIL", "observed": "Adversarial stage did not finish",
@@ -135,10 +142,11 @@ def run_live(directory, log, record):
                              "detail": type(exc).__name__}, attacks + boundary)
     else:
         rows = attacks + revoked + boundary
-        # 24 attacks x two engines, two revocations x two receivers, 13 boundary cases.
-        record("rejection", counted(sum(r["passed"] for r in rows), len(rows), 65, 100), rows)
+        # Every attack at two engines, two revocations at two receivers, and every boundary case.
+        record("rejection", counted(sum(r["passed"] for r in rows), len(rows), REJECTION_EVALUATIONS, 100), rows)
     org_rows = [{"case": name, "passed": controls.get(name, False)
-                 and sum(r["organization"] == name and r["passed"] for r in attacks + revoked) == 26}
+                 and sum(r["organization"] == name and r["passed"] for r in attacks + revoked)
+                 == SIGNED_ATTACKS + 2}
                 for name in ("odoo", "brenner")]
     record("organizations", counted(sum(r["passed"] for r in org_rows), 2, 2, 100), org_rows)
     print_progress("Measuring real authorization latency and 20 simultaneous requests per engine...")
@@ -181,8 +189,8 @@ def main(argv=None):
             print_progress("Running existing credential lifecycle/component tests...")
             record("functional", *component_tests(FUNCTIONAL_MODULES, log, 20))
             print_progress("Running signed adversarial fixture contracts...")
-            metric, rows = component_tests(("tests.test_evaluation_cases",), log, 25)
-            metric["observed"] += "; 24 attacks + valid-chain control"
+            metric, rows = component_tests(("tests.test_evaluation_cases",), log, SIGNED_ATTACKS + 1)
+            metric["observed"] += f"; {SIGNED_ATTACKS} attacks + valid-chain control"
             record("attack_contracts", metric, rows)
             if not args.offline:
                 code = run_live(directory, log, record)

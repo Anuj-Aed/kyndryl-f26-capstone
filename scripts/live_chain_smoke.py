@@ -96,14 +96,18 @@ def main(argv: list[str] | None = None) -> int:
 
         for fixture in selected:
             fixture_root = root
-            if fixture.name == "wrong_audience":
+            if fixture.name in {"wrong_audience", "wrong_vendor"}:
                 from portauth_chain.issue_root import issue_request
                 claims = root_claims(ctx, now)
-                claims["aud"] = "urn:portauth:receiver:unknown"
+                if fixture.name == "wrong_audience":
+                    claims["aud"] = "urn:portauth:receiver:unknown"
+                else:
+                    vendor = next(c for c in claims["constraints"] if c.get("field") == "vendorRef")
+                    vendor["allowed"] = ["V-OTHER"]
                 status, issued = http_json(os.environ.get("PORTAUTH_ISSUER_URL", "http://127.0.0.1:3100") + "/credentials/issue",
                     issue_request(claims), {"Authorization": "Bearer " + os.environ.get("PORTAUTH_ISSUER_KEY", "dev-issuer-key-change-me")})
                 if status != 201:
-                    raise RuntimeError("Wrong-audience issuer fixture could not be created")
+                    raise RuntimeError(f"{fixture.name.replace('_', '-').title()} issuer fixture could not be created")
                 fixture_root = issued["credential"]
             chain = fixture.build(signers, ctx, now, fixture_root)
             register_fixture_prefixes(chain)

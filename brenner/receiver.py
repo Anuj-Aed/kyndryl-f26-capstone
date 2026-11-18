@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from brenner.state import Store, identifier, money
 from portauth_chain.authorization import authorize
+from portauth_chain.denials import failing_constraint
 from portauth_chain.keys import kid_for
 from portauth_chain.profiles import AGENTS, BUYER_ISSUER_ID
 from portauth_chain.tokens import decode_unverified
@@ -15,6 +16,7 @@ import jwt
 ROUTES = {"/order/check": ("accept", "vendor_order:submit", AGENTS["procurement"]),
           "/order/accept": ("accept", "vendor_order:submit", AGENTS["procurement"]),
           "/remittance": ("remit", "vendor_remittance:send", AGENTS["payments"])}
+VERIFIER_TIMEOUT = 8.0
 
 
 class Receiver:
@@ -83,6 +85,7 @@ class Receiver:
 
             total = money(data["unit_price"]) * data["quantity"]
             context = dict(vendorRef=data["vendor_ref"], amount=float(total),
+                           committedAmount=0 if route == "/order/check" else float(total),
                            priceIncreasePct=float((money(data["unit_price"]) / money(data["original_price"]) - 1) * 100),
                            authorizationContext=dict(poId=data["po_ref"], lineId=data["line_id"],
                                                      originalPrice=float(money(data["original_price"])), currency=data["currency"]))
@@ -97,16 +100,14 @@ class Receiver:
                 result = self.verifier(credentials=list(chain), presenter_id=presenter, operation=operation,
                                        resource=(f"/purchase-orders/{quote(data['po_ref'], safe='')}/lines/{quote(data['line_id'], safe='')}"
                                                  if action == "accept" else f"/vendor-bills/{quote(payment['bill_ref'], safe='')}/payments"),
-                                       context=context, idempotency_key=key, engine_url=self.engine_url, timeout=2.0)
+                                       context=context, idempotency_key=key, engine_url=self.engine_url,
+                                       timeout=VERIFIER_TIMEOUT)
             except Exception:
                 return finish("ERROR", "verifier_unavailable", http=503, outcome="not_committed")
             audit_id = result.decision_id
             if not result.allowed:
                 reason = {"issuer_untrusted": "untrusted_issuer"}.get(result.error, result.error or "authorization_denied")
-                for constraint in result.response.get("constraintResults", []):
-                    if constraint.get("pass") is False and constraint.get("field") in {"amount", "priceIncreasePct", "journalCode", "billId"}:
-                        reason = constraint["field"]
-                        break
+                reason = failing_constraint(result) or reason
                 unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}
                 return finish("ERROR" if unavailable else "DENY", reason, http=503 if unavailable else 403,
                               outcome="not_committed" if unavailable else "denied")

@@ -1,0 +1,24 @@
+(odoo_security) {
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "same-origin"
+        -Server
+    }
+}
+
+caldwell.16-59-247-54.sslip.io {
+    import odoo_security
+    reverse_proxy 127.0.0.1:8069
+}
+
+brenner.16-59-247-54.sslip.io {
+    import odoo_security
+    reverse_proxy 127.0.0.1:8070
+}
+
+demo.16-59-247-54.sslip.io {
+    import odoo_security
+    reverse_proxy 127.0.0.1:8765
+}

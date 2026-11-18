@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 from unittest.mock import Mock
 
-from brenner.receiver import Receiver
+from brenner.receiver import Receiver, VERIFIER_TIMEOUT
 from brenner.state import SupplierAdmin
 from brenner.integration import vendor_request, snapshot, resolve_action, export_evidence
 from portauth_chain.authorization import AuthorizationResult
@@ -48,6 +48,7 @@ class BrennerTests(unittest.TestCase):
         self.assertEqual(snapshot(self.path, self.binding)["order_count"], 1)
         sent = self.verifier.call_args.kwargs
         self.assertEqual(sent["engine_url"], "http://brenner-engine:3200")
+        self.assertEqual(sent["timeout"], VERIFIER_TIMEOUT)
         self.assertEqual(sent["operation"], "vendor_order:submit")
         self.assertEqual(sent["context"]["amount"], 5245.0)
         self.assertEqual(sent["context"]["priceIncreasePct"], 4.9)
@@ -69,6 +70,30 @@ class BrennerTests(unittest.TestCase):
                 self.assertIn(status, (403, 503))
                 self.assertEqual(body["status"], "ERROR" if status == 503 else "DENY")
                 self.assertEqual(snapshot(self.path, self.binding)["order_count"], 0)
+
+    def test_vendor_refusal_uses_native_snake_case_constraint_evidence(self):
+        self.verifier.return_value = AuthorizationResult(False, "audit-vendor", error="constraint_failed", response={
+            "constraint_results": [{"pass": False, "field": "vendorRef",
+                                    "expected": "V-OTHER", "actual": "V-VENDOR"}]})
+        status, result = self.receiver.handle("/order/check", self.body, self.chain, "vendor-preview")
+        self.assertEqual((status, result["status"], result["constraint"]), (403, "DENY", "vendorRef"))
+        self.assertEqual(snapshot(self.path, self.binding)["order_count"], 0)
+
+    def test_direct_brenner_expiry_refusal_is_unchanged_and_named(self):
+        self.verifier.return_value = AuthorizationResult(False, "audit-expired", error="credential_expired")
+        status, result = self.receiver.handle("/order/check", self.body, self.chain, "expired-preview")
+        self.assertEqual((status, result["status"], result["constraint"], result["outcome"]),
+                         (403, "DENY", "credential_expired", "denied"))
+        self.assertEqual(snapshot(self.path, self.binding)["order_count"], 0)
+
+    def test_stateful_denial_reports_committed_amount(self):
+        self.verifier.return_value = AuthorizationResult(False, "audit-cumulative",
+            error="stateful_limit_exceeded", response={"statefulConstraintResults": [{
+                "type": "CumulativeLimitConstraint", "field": "committedAmount",
+                "pass": False, "expected": "<= 5245", "actual": 10490}]})
+        status, result = self.receiver.handle("/order/check", self.body, self.chain, "cumulative-preview")
+        self.assertEqual((status, result["status"], result["constraint"]),
+                         (403, "DENY", "committedAmount"))
 
     def test_delegated_identity_cannot_be_a_root(self):
         status, _ = self.accept(chain=self.chain[1:])

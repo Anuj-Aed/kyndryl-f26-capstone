@@ -1,0 +1,15 @@
+[Unit]
+Description=Kyndryl interactive UAT offer walkthrough
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/kyndryl-f26-capstone
+ExecStart=/home/ubuntu/kyndryl-f26-capstone/deploy/uat/run-demo.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

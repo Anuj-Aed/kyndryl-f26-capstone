@@ -1,7 +1,7 @@
 import unittest
 
 from portauth_chain.authorization import AuthorizationResult
-from portauth_chain.denials import denial_message
+from portauth_chain.denials import denial_message, failing_constraint
 from portauth_chain.fixtures import DENY_FIXTURES
 
 
@@ -26,6 +26,14 @@ class DenialMessageTests(unittest.TestCase):
         msg = self.message(response={"constraintResults": [{"pass": True}], "statefulResults": [
             {"type": "UsageLimitConstraint", "pass": False, "expected": 2, "actual": 3}]})
         self.assertIn("constraint=UsageLimitConstraint", msg)
+
+    def test_shared_constraint_name_handles_engine_key_variants(self):
+        for key in ("constraintResults", "constraint_results", "statefulConstraintResults",
+                    "statefulResults", "stateful_results"):
+            with self.subTest(key=key):
+                result = AuthorizationResult(False, "audit", error="constraint_failed", response={
+                    key: [{"type": "CumulativeLimitConstraint", "field": "committedAmount", "pass": False}]})
+                self.assertEqual(failing_constraint(result), "committedAmount")
 
     def test_each_fixture_rejection_category_reports_reason_and_audit(self):
         for fixture in DENY_FIXTURES:

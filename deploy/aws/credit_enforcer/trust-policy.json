@@ -1,0 +1,20 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "lambda.amazonaws.com"
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {
+          "aws:SourceAccount": "390844784378"
+        },
+        "ArnLike": {
+          "aws:SourceArn": "arn:aws:lambda:us-east-1:390844784378:function:uat-credit-enforcer"
+        }
+      }
+    }
+  ]
+}

@@ -7,11 +7,33 @@ import re
 
 from portauth_chain.authorization import AuthorizationResult
 
-_FIELDS = frozenset({"vendorRef", "amount", "priceIncreasePct", "journalCode", "billId", "timestamp",
+_FIELDS = frozenset({"vendorRef", "amount", "committedAmount", "priceIncreasePct", "journalCode", "billId", "timestamp",
                      "authorizationContext.poId", "authorizationContext.lineId",
                      "authorizationContext.originalPrice", "authorizationContext.currency"})
 _TYPES = frozenset({"NumericLimitConstraint", "TemporalWindowConstraint", "EnumeratedListConstraint",
                     "StringPatternConstraint", "CumulativeLimitConstraint", "UsageLimitConstraint"})
+_RESULT_KEYS = ("constraintResults", "constraint_results", "statefulConstraintResults",
+                "statefulResults", "stateful_results")
+
+
+def failing_constraint(result: AuthorizationResult) -> str:
+    """Return one bounded, safe field/type for a failed engine constraint."""
+    response = result.response if isinstance(result.response, dict) else {}
+    for key in _RESULT_KEYS:
+        results = response.get(key)
+        if not isinstance(results, list):
+            continue
+        for item in results:
+            if not isinstance(item, dict) or item.get("pass") is not False:
+                continue
+            field, kind = item.get("field"), item.get("type")
+            if isinstance(field, str) and field in _FIELDS:
+                return field
+            if isinstance(kind, str) and kind in _TYPES:
+                return kind
+            if isinstance(kind, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}Constraint", kind):
+                return kind
+    return ""
 
 
 def denial_message(operation: str, result: AuthorizationResult, *, secrets=()) -> str:
@@ -35,7 +57,7 @@ def denial_message(operation: str, result: AuthorizationResult, *, secrets=()) -
         reason = "authorization_denied"
     message = f"PortAuth denied {operation}; decision_id={safe(audit_id, limit=128)}; reason={reason}"
     response = result.response if isinstance(result.response, dict) else {}
-    for key in ("constraintResults", "statefulResults"):
+    for key in _RESULT_KEYS:
         results = response.get(key)
         if not isinstance(results, list):
             continue

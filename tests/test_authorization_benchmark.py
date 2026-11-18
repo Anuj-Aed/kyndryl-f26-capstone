@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import Mock
 
-from scripts.benchmark_authorization import measure_call, run_case, summarize
+from portauth_chain.profiles import AGENTS
+from scripts.benchmark_authorization import measure_call, run_case, summarize, workloads
 
 
 class BenchmarkTests(unittest.TestCase):
@@ -37,6 +38,22 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(ticks.call_count, (100 + 2) * 4)
         self.assertTrue(all(s["total_ns"] == 300 and s["verifier_ns"] == 100
                             and s["guard_ns"] == 200 for s in case["samples"]))
+
+    def test_required_chain_shapes_use_the_leaf_owner_and_allowed_operation(self):
+        cases = workloads()
+        self.assertEqual(set(cases), {"single", "two_delegations", "delegated_chain"})
+        expected = {
+            "single": (1, AGENTS["coordinator"], "purchase_order:write_line"),
+            "two_delegations": (3, AGENTS["ap"], "vendor_bill:post"),
+            "delegated_chain": (4, AGENTS["payments"], "vendor_payment:register"),
+        }
+        for name, (count, presenter, operation) in expected.items():
+            with self.subTest(name=name):
+                credentials = cases[name]["credentials"]
+                tokens = [credentials] if isinstance(credentials, str) else credentials
+                self.assertEqual(len(tokens), count)
+                self.assertEqual(cases[name]["presenter_id"], presenter)
+                self.assertEqual(cases[name]["operation"], operation)
 
 
 if __name__ == "__main__":

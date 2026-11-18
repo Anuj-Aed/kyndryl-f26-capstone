@@ -9,10 +9,17 @@ import unittest
 from unittest.mock import Mock, patch
 
 from evaluation import live
+from evaluation.cases import ADVERSARIAL_CASES
 from evaluation.report import LIVE_METRICS, TARGETS, counted, overall
 from portauth_chain.authorization import AuthorizationResult
+from portauth_chain.fixtures import DENY_FIXTURES
 from scripts import evaluate
 from simulation.clients import ActionResult, IntegrationError
+
+SIGNED_ATTACKS = len(ADVERSARIAL_CASES)
+ATTACK_CONTRACTS = SIGNED_ATTACKS + 1
+BOUNDARY_CASES = len(DENY_FIXTURES)
+TOTAL_REJECTIONS = SIGNED_ATTACKS * 2 + 4 + BOUNDARY_CASES
 
 
 def permit():
@@ -97,7 +104,7 @@ class RunnerTests(unittest.TestCase):
         return code, json.loads(report_path.read_text()), report_path.parent
 
     def test_offline_run_marks_every_live_target_not_run(self):
-        with patch.object(evaluate, "component_tests", return_value=(counted(25, 25, 20, 100), [])), \
+        with patch.object(evaluate, "component_tests", return_value=(counted(ATTACK_CONTRACTS, ATTACK_CONTRACTS, 20, 100), [])), \
                 patch.object(evaluate, "run_live") as run_live:
             code, report, directory = self.invoke("--offline")
         self.assertEqual(code, 0)
@@ -107,7 +114,7 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("| Evaluation | Target | Observed | Result |", (directory / "summary.md").read_text())
 
     def test_preflight_problem_writes_blocked_report_and_exits_two_without_secrets(self):
-        with patch.object(evaluate, "component_tests", return_value=(counted(25, 25, 20, 100), [])), \
+        with patch.object(evaluate, "component_tests", return_value=(counted(ATTACK_CONTRACTS, ATTACK_CONTRACTS, 20, 100), [])), \
                 patch("scripts.integration_env.check_dependencies", return_value=[]), \
                 patch("simulation.clients.LiveBackend") as backend:
             backend.return_value.preflight.side_effect = IntegrationError("Bearer private-credential")
@@ -119,7 +126,8 @@ class RunnerTests(unittest.TestCase):
             self.assertNotIn("private-credential", (directory / name).read_text())
 
     def test_component_failure_exits_one(self):
-        with patch.object(evaluate, "component_tests", return_value=(counted(24, 25, 20, 100), [])):
+        with patch.object(evaluate, "component_tests",
+                          return_value=(counted(ATTACK_CONTRACTS - 1, ATTACK_CONTRACTS, 20, 100), [])):
             code, report, _ = self.invoke("--offline")
         self.assertEqual(code, 1)
         self.assertEqual(report["overall"], "FAIL")
@@ -140,12 +148,12 @@ class RunnerTests(unittest.TestCase):
         with patch("simulation.tests.live_deny_suite.main", side_effect=deny_run):
             metric, rows = evaluate.boundary_denials(self.output)
         self.assertEqual(metric["status"], "FAIL")
-        self.assertEqual(len(rows), 13)
+        self.assertEqual(len(rows), BOUNDARY_CASES)
         self.assertFalse(any(row["passed"] for row in rows))
 
     def test_complete_live_orchestration_and_failed_stage_preserves_other_results(self):
         attacks = [{"case": str(n), "organization": org, "passed": True, "unexpected_permit": False}
-                   for org in ("odoo", "brenner") for n in range(24)]
+                   for org in ("odoo", "brenner") for n in range(SIGNED_ATTACKS)]
         revoked = [{"case": str(n), "organization": org, "passed": True}
                    for org in ("odoo", "brenner") for n in range(2)]
 
@@ -156,15 +164,16 @@ class RunnerTests(unittest.TestCase):
         for fails in (False, True):
             with self.subTest(integration_failure=fails), TemporaryDirectory() as output:
                 self.output = Path(output)
-                with patch.object(evaluate, "component_tests", return_value=(counted(25, 25, 20, 100), [])), \
+                with patch.object(evaluate, "component_tests", return_value=(counted(ATTACK_CONTRACTS, ATTACK_CONTRACTS, 20, 100), [])), \
                         patch("scripts.integration_env.check_dependencies", return_value=[]), \
                         patch("simulation.clients.LiveBackend"), \
                         patch.object(live, "engine_urls", return_value={"odoo": "http://one", "brenner": "http://two"}), \
                         patch.object(live, "workflows", return_value=(counted(10, 10, 10, 100), [])), \
                         patch.object(live, "integration", side_effect=RuntimeError("secret") if fails else None,
                                      return_value=(counted(100, 100, 100, 95), [])), \
-                        patch.object(evaluate, "boundary_denials", return_value=(counted(13, 13, 13, 100),
-                                     [{"case": str(n), "passed": True} for n in range(13)])), \
+                        patch.object(evaluate, "boundary_denials",
+                                     return_value=(counted(BOUNDARY_CASES, BOUNDARY_CASES, BOUNDARY_CASES, 100),
+                                     [{"case": str(n), "passed": True} for n in range(BOUNDARY_CASES)])), \
                         patch.object(live, "attacks", return_value=(attacks, {"odoo": True, "brenner": True})), \
                         patch.object(live, "revocations", return_value=revoked), \
                         patch.object(live, "performance", side_effect=performance):
@@ -172,7 +181,8 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(code, 1 if fails else 0)
                 self.assertEqual(report["overall"], "FAIL" if fails else "PASS")
                 self.assertEqual(report["metrics"]["concurrency_brenner"]["status"], "PASS")
-                self.assertEqual(report["metrics"]["rejection"]["observed"], "65/65 (100.0%)")
+                self.assertEqual(report["metrics"]["rejection"]["observed"],
+                                 f"{TOTAL_REJECTIONS}/{TOTAL_REJECTIONS} (100.0%)")
                 self.assertNotIn("secret", (directory / "summary.md").read_text())
 
 

@@ -7,6 +7,7 @@ import os
 from odoo import api, Command, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from brenner.state import identifier, money
+from portauth_chain.json_display import pretty_json
 from ..security_scope import internal_scope, require_scope
 
 SEED_FIELDS = {'namespace', 'po_ref', 'line_id', 'offer_id', 'original_price', 'unit_price',
@@ -24,6 +25,8 @@ class Scenario(models.Model):
     po_ref = fields.Char(compute='_compute_reference', store=True)
     line_ref = fields.Char(compute='_compute_reference', store=True)
     payment_json = fields.Json()
+    seed_pretty_json = fields.Text(string='Formatted supplier offer', compute='_compute_pretty_json')
+    payment_pretty_json = fields.Text(string='Formatted Caldwell payment', compute='_compute_pretty_json')
     order_id = fields.Many2one('sale.order', readonly=True, ondelete='restrict')
     remittance_ids = fields.One2many('brenner.remittance', 'scenario_id', readonly=True)
 
@@ -32,6 +35,12 @@ class Scenario(models.Model):
         for scenario in self:
             scenario.po_ref = (scenario.seed_json or {}).get('po_ref')
             scenario.line_ref = (scenario.seed_json or {}).get('line_id')
+
+    @api.depends('seed_json', 'payment_json')
+    def _compute_pretty_json(self):
+        for scenario in self:
+            scenario.seed_pretty_json = pretty_json(scenario.seed_json)
+            scenario.payment_pretty_json = pretty_json(scenario.payment_json)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -178,4 +187,10 @@ class Attempt(models.Model):
     key = fields.Char(required=True, index=True)
     action = fields.Selection([('accept', 'Accept order'), ('remit', 'Record remittance')], required=True)
     response_json = fields.Json(required=True)
+    response_pretty_json = fields.Text(string='Formatted authorization response', compute='_compute_response_pretty_json')
     engine_audit_id = fields.Char(index=True)
+
+    @api.depends('response_json')
+    def _compute_response_pretty_json(self):
+        for attempt in self:
+            attempt.response_pretty_json = pretty_json(attempt.response_json)

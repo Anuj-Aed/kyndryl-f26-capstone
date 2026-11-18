@@ -6,7 +6,13 @@ from unittest.mock import patch
 from portauth_chain import profiles
 from simulation import finance_provider, seed
 from simulation.clients import IntegrationError, REQUIRED_CAPABILITIES
-from simulation.finance_provider import BINDING_FIELDS, FINANCE_CAPABILITIES, REQUEST_FIELDS, STATE_FIELDS
+from simulation.finance_provider import (
+    BINDING_FIELDS,
+    FINANCE_CAPABILITIES,
+    PREPARE_TIMEOUT,
+    REQUEST_FIELDS,
+    STATE_FIELDS,
+)
 from simulation.task import validate_snapshot
 from simulation.tests.provider_support import Providers, request_for
 from simulation.wbs_bridge import FINANCE_FIELDS, WBSBridge
@@ -164,9 +170,21 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(body, {"request": request_for("S01")})
         self.assertEqual(headers["Authorization"], "Bearer " + KEY)
         self.assertEqual(headers["X-Odoo-Database"], "portauth_unit")
-        self.assertEqual(timeout, 10)
+        self.assertEqual(timeout, PREPARE_TIMEOUT)
         self.assertNotIn("expectations", repr(body))
         self.assertEqual(set(result), set(BINDING_FIELDS))
+        seed.validate_buyer_binding(result, self.request)
+
+    def test_isolated_prepare_never_returns_role_api_keys(self):
+        full = self.odoo.providers.service.prepare(self.request)
+        public = {field: full[field] for field in BINDING_FIELDS if field != "api_keys"}
+        self.odoo.responses["prepare_isolated_scenario"] = (200, public)
+        with patch.dict(os.environ, {**ENVIRONMENT, "PORTAUTH_AGENT_SERVICES_REQUIRED": "1"}):
+            result = finance_provider.prepare(self.request)
+        url, _, _, _ = self.odoo.calls[-1]
+        self.assertTrue(url.endswith("/json/2/portauth.finance.scenario/prepare_isolated_scenario"))
+        self.assertNotIn("api_keys", result)
+        self.assertEqual(result["agent_services"], "isolated")
         seed.validate_buyer_binding(result, self.request)
 
     def test_prepare_rejects_extra_request_keys_and_bad_responses(self):

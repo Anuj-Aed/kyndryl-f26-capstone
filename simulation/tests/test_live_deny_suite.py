@@ -142,9 +142,9 @@ class LiveDenySuiteTests(unittest.TestCase):
         return [json.loads(line) for line in (self.directory / "events.jsonl").read_text(encoding="utf-8").splitlines()]
 
     def test_fixture_key_follows_the_simulation_key_convention(self):
-        import hashlib
-        expected = "sim:" + hashlib.sha256(b"run-1-DENY:Odoo:deny:expired").hexdigest()[:40]
-        self.assertEqual(suite.deny_key("run-1-DENY", "expired"), expected)
+        expected = "sim:run-1-DENY:deny:expired:"
+        self.assertTrue(suite.deny_key("run-1-DENY", "expired").startswith(expected))
+        self.assertLessEqual(len(suite.deny_key("run-1-DENY", "expired")), 128)
 
     def test_engine_fixture_passes_with_expected_reason_and_unchanged_state(self):
         self.submit(ENGINE)
@@ -330,7 +330,7 @@ class LiveDenySuiteTests(unittest.TestCase):
         live = suite.LiveDenyFixtureTests
         names = {name[len("test_deny_"):] for name in dir(live) if name.startswith("test_deny_")}
         self.assertEqual(names, {fixture.name for fixture in DENY_FIXTURES})
-        self.assertEqual(len(names), 13)
+        self.assertEqual(len(names), len(DENY_FIXTURES))
         live("test_every_deny_fixture_has_a_named_test").test_every_deny_fixture_has_a_named_test()
         for name in sorted(names):
             with self.subTest(name=name), patch.object(live, "assert_denied") as assert_denied:
@@ -455,7 +455,7 @@ class LiveDenySuiteTests(unittest.TestCase):
         summary = json.loads((self.directory / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual([s["scenario_id"] for s in summary["scenarios"]], ["DENY"])
         self.assertFalse(summary["scenarios"][0]["passed"], "two of thirteen fixtures cannot be a green deny suite")
-        self.assertIn("2/13", summary["scenarios"][0]["detail"])
+        self.assertIn("2/14", summary["scenarios"][0]["detail"])
         results = (self.directory / "results.csv").read_text(encoding="utf-8")
         self.assertIn(ENGINE, results)
         self.assertIn(INGRESS, results)

@@ -12,7 +12,10 @@ from portauth_chain.denials import denial_message
 
 from . import evidence, ingress
 
-VERIFIER_TIMEOUT = 2.0
+# Keep this below the caller's 10-second request timeout so the application can
+# return a definite fail-closed result if the verifier is unavailable. Hosted
+# engines can take more than two seconds while producing durable audit evidence.
+VERIFIER_TIMEOUT = 8.0
 
 
 def reject(operation, reason, *, result=None, headers=None):
@@ -63,6 +66,36 @@ def require_authorized(env, operation, resource, context):
     if not result.allowed:
         reject(operation, result.error, result=result, headers=headers)
     return result
+
+
+def preview_authorization(env, operation, resource, context):
+    """Evaluate and persist a non-mutating preview with the normal agent identity."""
+    headers = request_headers(operation)
+    if not ingress.is_agent(env.user):
+        reject(operation, "agent_identity_missing", headers=headers)
+    presenter = env.user.sudo().portauth_agent_id
+    if not presenter:
+        reject(operation, "agent_identity_missing", headers=headers)
+    result = authorize(
+        credentials=headers.chain, presenter_id=presenter, operation=operation,
+        resource=resource, context=context, idempotency_key=headers.idempotency_key,
+        engine_url=os.environ.get("PORTAUTH_ENGINE_URL", "http://portauth-engine:3200"),
+        timeout=VERIFIER_TIMEOUT)
+    if result.decision_id:
+        evidence.record_preview(
+            env, key=headers.idempotency_key, presenter_id=presenter,
+            operation=operation, resource=resource, context=context,
+            chain=headers.chain, result=result)
+    from portauth_chain.denials import failing_constraint
+    reason = failing_constraint(result) or result.error or "authorization_denied"
+    unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}
+    if not result.decision_id:
+        unavailable = True
+    return {"status": "ERROR" if unavailable else ("PERMIT" if result.allowed else "DENY"),
+            "constraint": "" if result.allowed and not unavailable else reason,
+            "decision_id": result.decision_id or "", "audit_record_id": result.decision_id or "",
+            "outcome": "checked" if result.allowed and not unavailable else (
+                "not_committed" if unavailable else "denied")}
 
 
 def remember_result(env, authorization, value):

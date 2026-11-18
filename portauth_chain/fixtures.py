@@ -85,6 +85,7 @@ class DenyFixture:
     proves: str
     expected_error: str
     build: Builder
+    expected_constraint: Optional[str] = None
 
 
 def _start(ctx: AuthorizationContext, now: datetime, root_token: Optional[str],
@@ -147,6 +148,18 @@ def _wrong_audience(claims: list[Claims], now: datetime) -> None:
     claims[ROOT]["aud"] = "urn:portauth:receiver:unknown"
 
 
+def _wrong_vendor(signers: Signers, ctx: AuthorizationContext, now: datetime,
+                 root_token: Optional[str] = None, *, bill_id: Optional[str] = None) -> list[str]:
+    claims = _start(ctx, now, root_token, bill_id)
+    # A live root's signature belongs to the issuer service, not the local
+    # fixture signer. The smoke runner issues a wrong-vendor root through that
+    # service; only create descendants here when a live root was supplied.
+    first_link = 1 if root_token else 0
+    for link in claims[first_link:]:
+        _constraint(link, "vendorRef")["allowed"] = ["V-OTHER"]
+    return _finish(claims, signers, root_token)
+
+
 def _break_link(claims: list[Claims], now: datetime) -> None:
     claims[D2]["delegatedFrom"] = new_credential_id()
 
@@ -192,6 +205,8 @@ DENY_FIXTURES: tuple[DenyFixture, ...] = (
                 "credential_expired", _mutating(_expire_leaf)),
     DenyFixture("wrong_audience", "A root minted for another receiver is refused at the buyer.",
                 "audience_mismatch", _mutating(_wrong_audience)),
+    DenyFixture("wrong_vendor", "A credential for another vendor is refused at the payment boundary.",
+                "constraint_failed", _wrong_vendor, expected_constraint="vendorRef"),
     DenyFixture("broken_link", "A delegation that does not name its parent credential breaks the chain.",
                 "delegation_chain_broken", _mutating(_break_link)),
     DenyFixture("bad_signature", "A link signed by the wrong agent's key fails signature verification.",
@@ -203,9 +218,9 @@ DENY_FIXTURES: tuple[DenyFixture, ...] = (
     DenyFixture("unsupported_constraint", "An unknown constraint type fails closed.",
                 "constraint_unknown", _mutating(_unsupported_constraint)),
 )
-# Fixtures that must re-sign the root, so they are only meaningful against a
-# verifier whose root check fails before the revocation check (audience does).
-ROOT_MUTATING = frozenset({"wrong_audience"})
+# Fixtures that mutate root-level claims and therefore need a freshly signed
+# root and delegated chain for the fixture's trust configuration.
+ROOT_MUTATING = frozenset({"wrong_audience", "wrong_vendor"})
 # Odoo ingress, not the engine, enforces the 32 KiB header limit.
 INGRESS_ENFORCED = frozenset({"oversized"})
 

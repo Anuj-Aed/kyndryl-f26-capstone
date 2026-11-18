@@ -1,6 +1,6 @@
 from urllib.parse import quote
 
-from odoo import models
+from odoo import api, fields, models
 
 from portauth_chain.po_context import ProfileError, baseline_from_chain, number, price_increase_pct
 
@@ -12,6 +12,18 @@ ALLOWED_FIELDS = frozenset({"price_unit", "product_id", "name"})
 
 class PurchaseOrderLine(models.Model):
     _inherit = "purchase.order.line"
+
+    portauth_has_posted_bill = fields.Boolean(
+        compute="_compute_portauth_has_posted_bill",
+        help="Used by the Controller follow-up form to keep prices locked after a vendor bill is posted.",
+    )
+
+    @api.depends("invoice_lines.move_id.state")
+    def _compute_portauth_has_posted_bill(self):
+        for line in self:
+            line.portauth_has_posted_bill = any(
+                invoice.state == "posted" for invoice in line.invoice_lines.mapped("move_id")
+            )
 
     def _portauth_projected_total(self, price, product):
         order = self.order_id
@@ -27,7 +39,7 @@ class PurchaseOrderLine(models.Model):
         totals = taxes._get_tax_totals_summary(base_lines, order.currency_id, order.company_id)
         return number(totals["total_amount_currency"])
 
-    def _portauth_candidate(self, vals, headers):
+    def _portauth_candidate(self, vals, headers, *, preview=False):
         def refuse(reason):
             guard.reject(OPERATION, reason, headers=headers)
 
@@ -65,7 +77,20 @@ class PurchaseOrderLine(models.Model):
                 or (product.company_id and product.company_id != order.company_id)):
             refuse("unsupported_product")
         try:
-            baseline = baseline_from_chain(headers.chain)
+            try:
+                baseline = baseline_from_chain(headers.chain)
+            except ProfileError:
+                # A keyboard-replenishment grant carries business limits but
+                # is issued before an isolated run order exists. Resolve its
+                # immutable original price from the administrator-seeded run
+                # record; never infer it from an agent-editable PO line.
+                scenario = self.env["portauth.finance.scenario"].sudo().search(
+                    [("line_id", "=", self.id)], limit=1)
+                if not scenario or scenario.original_price <= 0:
+                    raise
+                from portauth_chain.po_context import Baseline
+                baseline = Baseline(order.name, str(self.id), scenario.original_price,
+                                    order.currency_id.name)
             price = number(vals.get("price_unit", self.price_unit))
             increase = price_increase_pct(price, baseline.original_price)
             amount = self._portauth_projected_total(price, product)
@@ -74,6 +99,9 @@ class PurchaseOrderLine(models.Model):
         context = {
             "vendorRef": order.partner_id.ref,
             "amount": amount,
+            # A preview verifies the proposed order without reserving spend.
+            # The final protected mutation supplies the real amount here.
+            "committedAmount": 0 if preview else amount,
             "priceIncreasePct": increase,
             "authorizationContext": {
                 "poId": order.name, "lineId": str(self.id),
@@ -97,31 +125,9 @@ class PurchaseOrderLine(models.Model):
         A preview is advisory. The ordinary write method must re-derive context
         and re-authorize inside its own transaction, including revocation.
         """
-        import os
         headers = guard.request_headers(OPERATION)
-        if not ingress.is_agent(self.env.user):
-            guard.reject(OPERATION, "agent_identity_missing", headers=headers)
-        presenter = self.env.user.sudo().portauth_agent_id
-        if not presenter:
-            guard.reject(OPERATION, "agent_identity_missing", headers=headers)
-        resource, context, _, _, _ = self._portauth_candidate(vals, headers)
-        result = guard.authorize(
-            credentials=headers.chain, presenter_id=presenter, operation=OPERATION,
-            resource=resource, context=context, idempotency_key=headers.idempotency_key,
-            engine_url=os.environ.get("PORTAUTH_ENGINE_URL", "http://portauth-engine:3200"),
-            timeout=guard.VERIFIER_TIMEOUT)
-        reason = result.error or "authorization_denied"
-        for constraint in result.response.get("constraintResults", []):
-            if constraint.get("pass") is False and constraint.get("field") in {"amount", "priceIncreasePct"}:
-                reason = constraint["field"]
-                break
-        unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}
-        if not result.decision_id:
-            unavailable = True
-        return {"status": "ERROR" if unavailable else ("PERMIT" if result.allowed else "DENY"),
-                "constraint": "" if result.allowed and not unavailable else reason,
-                "decision_id": result.decision_id or "", "audit_record_id": result.decision_id or "",
-                "outcome": "checked" if result.allowed and not unavailable else ("not_committed" if unavailable else "denied")}
+        resource, context, _, _, _ = self._portauth_candidate(vals, headers, preview=True)
+        return guard.preview_authorization(self.env, OPERATION, resource, context)
 
     def write(self, vals):
         if not ingress.is_agent(self.env.user):

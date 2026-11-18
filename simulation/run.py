@@ -100,7 +100,8 @@ def run(data, selected, directory, backend, events, environ, pace=0, step_contro
         events.emit(scenario_id, "Scenario", "START", data.scenarios[scenario_id]["description"])
         request = scenario_request(data, scenario_id, f"{directory.name}-{scenario_id}")
         scenario, order, quote = request["scenario"], request["order"], dict(request["offer"])
-        events.emit(scenario_id, "Brenner / Sales", "OFFER", quote["message"])
+        events.emit(scenario_id, "Brenner / Sales", "OFFER", quote["message"],
+                    source_kind="scripted_scenario")
         task = None
         detail = ""
         scenario_rows = []
@@ -158,8 +159,9 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
     parser.add_argument("--run-id", default=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:8])
     parser.add_argument("--watch", action="store_true", help="serve a live local timeline; keep it open after the run until Ctrl+C")
     parser.add_argument("--offer-driven", action="store_true", help="launch an agent before the supplier offer; check both companies before saving orders (browser-controlled)")
-    parser.add_argument("--step-by-step", action="store_true", help="wait for browser approval before each scenario, delegation, action and verification step")
+    parser.add_argument("--step-by-step", action="store_true", help="pause for the presenter to advance each scenario, delegation, action and verification step")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--public-origin", help="exact HTTPS origin permitted to operate guided controls through a local reverse proxy")
     parser.add_argument("--pace", type=float, default=0, help="presentation pause before each action (0–5 seconds)")
     args = parser.parse_args(argv)
     env = os.environ if environ is None else environ
@@ -196,8 +198,9 @@ def main(argv=None, *, backend=None, environ=None, stream=None):
     try:
         if args.watch or args.step_by_step or args.offer_driven:
             from simulation.watch import start, wait_for_interrupt
-            server = start(directory, args.port, step_control=step_control)
-            events.emit("", "Live timeline", "INFO", f"Open http://127.0.0.1:{server.server_port} in a browser")
+            server = start(directory, args.port, step_control=step_control, public_origin=args.public_origin)
+            location = args.public_origin or f"http://127.0.0.1:{server.server_port}"
+            events.emit("", "Live timeline", "INFO", f"Open {location} in a browser")
         if args.offer_driven:
             from simulation.offer_demo import run_offer_demo
             code = run_offer_demo(data, selected[0], directory, backend or LiveBackend(environ=env), events, env, step_control)

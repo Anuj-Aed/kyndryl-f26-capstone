@@ -6,6 +6,8 @@ import odoo
 from odoo import api, fields, models
 from odoo.exceptions import AccessError
 
+from portauth_chain.json_display import pretty_json
+
 
 class PortAuthDecision(models.Model):
     _name = "portauth.decision"
@@ -32,12 +34,133 @@ class PortAuthDecision(models.Model):
     final_outcome = fields.Selection(
         [
             ("pending", "Pending"), ("committed", "Committed"),
-            ("rolled_back", "Rolled back"), ("denied", "Denied"), ("error", "Error"),
+            ("rolled_back", "Rolled back"), ("checked", "Checked only"),
+            ("denied", "Denied"), ("error", "Error"),
         ],
         required=True, readonly=True, default="pending", index=True,
     )
     business_result_json = fields.Text(string="Committed business result", readonly=True)
+    context_pretty_json = fields.Text(string="Formatted request context", compute="_compute_pretty_json")
+    engine_response_pretty_json = fields.Text(string="Formatted engine response", compute="_compute_pretty_json")
+    business_result_pretty_json = fields.Text(string="Formatted committed result", compute="_compute_pretty_json")
+    chain_pretty_json = fields.Text(string="Formatted credential chain", compute="_compute_pretty_json")
     attempt_ids = fields.One2many("portauth.attempt", "decision_id", readonly=True)
+    resolution_ids = fields.One2many("portauth.controller.resolution", "refusal_id", readonly=True)
+    procurement_resolution_ids = fields.One2many(
+        "portauth.controller.procurement.resolution", "refusal_id", readonly=True)
+
+    @api.depends("context_json", "engine_response_json", "business_result_json", "chain_json")
+    def _compute_pretty_json(self):
+        for decision in self:
+            decision.context_pretty_json = pretty_json(decision.context_json)
+            decision.engine_response_pretty_json = pretty_json(decision.engine_response_json)
+            decision.business_result_pretty_json = pretty_json(decision.business_result_json)
+            decision.chain_pretty_json = pretty_json(decision.chain_json)
+
+    def action_begin_controller_resolution(self):
+        self.ensure_one()
+        if not self.env.user.has_group("portauth_odoo.group_portauth_controller"):
+            raise AccessError("This workflow requires the PortAuth Controller role.")
+        if self.verdict != "deny":
+            raise AccessError("A Controller resolution can only start from a denied action.")
+        if self.operation == "purchase_order:write_line":
+            resolutions = self.env["portauth.controller.procurement.resolution"]
+            existing = resolutions.search([("refusal_id", "=", self.id)], limit=1)
+            if existing:
+                if existing.controller_id != self.env.user:
+                    raise AccessError("Another Controller already owns the follow-up for this refusal.")
+            else:
+                existing = resolutions.create({
+                    "refusal_id": self.id, "controller_id": self.env.user.id,
+                    "reason": "Human Controller follow-up after procurement authorization refusal",
+                })
+            return {"type": "ir.actions.act_window", "name": "Controller procurement resolution",
+                    "res_model": "portauth.controller.procurement.resolution", "res_id": existing.id,
+                    "view_mode": "form", "target": "current"}
+        if self.operation != "vendor_payment:register":
+            raise AccessError("This action type has no Controller follow-up workflow.")
+        import re
+        match = re.fullmatch(r"/vendor-bills/(\d+)/payments", self.resource or "")
+        if not match:
+            raise AccessError("The denied payment decision has no valid bill reference.")
+        bill = self.env["account.move"].browse(int(match.group(1))).exists()
+        if not bill or bill.move_type != "in_invoice":
+            raise AccessError("The denied payment decision does not refer to a vendor bill.")
+        existing = self.env["portauth.controller.resolution"].search([("refusal_id", "=", self.id)], limit=1)
+        if existing:
+            if existing.controller_id != self.env.user:
+                raise AccessError("Another Controller already owns the follow-up for this refusal.")
+            return {"type": "ir.actions.act_window", "name": "Controller resolution",
+                    "res_model": "portauth.controller.resolution", "res_id": existing.id,
+                    "view_mode": "form", "target": "current"}
+        resolution = self.env["portauth.controller.resolution"].create({
+            "refusal_id": self.id, "controller_id": self.env.user.id,
+            "bill_id": bill.id, "reason": "Human Controller follow-up after authorization refusal",
+        })
+        return resolution.action_open_bill()
+
+    def action_export_audit_package(self):
+        if not self.env.user.has_group("portauth_odoo.group_portauth_auditor"):
+            raise AccessError("Audit export requires the PortAuth Auditor role.")
+        if not self:
+            raise AccessError("Select at least one authorization decision to export.")
+        import base64
+        from datetime import datetime, timezone
+        payload = {
+            "format": "portauth-audit-checklist-v1",
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "records": [decision._audit_package_record() for decision in self.sorted("create_date")],
+        }
+        attachment = self.env["ir.attachment"].sudo().create({
+            "name": "portauth-audit-checklist-%s.json" % fields.Datetime.now().strftime("%Y%m%d-%H%M%S"),
+            "type": "binary", "mimetype": "application/json",
+            "datas": base64.b64encode(json.dumps(payload, indent=2, sort_keys=True).encode("utf-8")),
+            "res_model": self._name, "res_id": self[0].id,
+        })
+        return {"type": "ir.actions.act_url", "url": "/web/content/%s?download=true" % attachment.id,
+                "target": "self"}
+
+    def _audit_package_record(self):
+        self.ensure_one()
+        # The public export entry point checks the Auditor role. Linked
+        # Controller work is intentionally private to Controller users in the
+        # UI, so read only these related records with sudo for that export.
+        payment_resolutions = self.sudo().resolution_ids
+        procurement_resolutions = self.sudo().procurement_resolution_ids
+        return {
+            "decision_id": self.name, "idempotency_key": self.idempotency_key,
+            "presenter_id": self.presenter_id, "operation": self.operation, "resource": self.resource,
+            "verdict": self.verdict, "failing_constraint": self.failing_constraint or "",
+            "engine_audit_id": self.engine_audit_id or "", "final_outcome": self.final_outcome,
+            "created_at": fields.Datetime.to_string(self.create_date),
+            "credential_chain": json.loads(self.chain_json or "[]"),
+            "issuers": json.loads(self.issuers_json or "[]"),
+            "permissions": json.loads(self.permissions_json or "[]"),
+            "request_context": json.loads(self.context_json or "{}"),
+            "engine_response": json.loads(self.engine_response_json or "{}"),
+            "attempts": [{"number": a.attempt_number, "request_id": a.request_id, "outcome": a.outcome,
+                          "started_at": fields.Datetime.to_string(a.started_at),
+                          "finished_at": fields.Datetime.to_string(a.finished_at) if a.finished_at else None,
+                          "detail": a.detail or "", "engine_audit_id": a.engine_audit_id or "",
+                          "engine_response": json.loads(a.engine_response_json or "{}")}
+                         for a in self.attempt_ids.sorted("attempt_number")],
+            "controller_resolutions": [{
+                "controller": r.controller_id.name, "login": r.controller_id.login,
+                "state": r.state, "reason": r.reason, "bill_id": r.bill_id.id,
+                "payment_id": r.payment_id.id if r.payment_id else None,
+                "payment_created_by": r.payment_id.create_uid.login if r.payment_id else None,
+                "completed_at": fields.Datetime.to_string(r.completed_at) if r.completed_at else None,
+            } for r in payment_resolutions],
+            "controller_procurement_resolutions": [{
+                "controller": r.controller_id.name, "login": r.controller_id.login,
+                "state": r.state, "reason": r.reason,
+                "purchase_order": r.purchase_line_id.order_id.name,
+                "purchase_line_id": r.purchase_line_id.id,
+                "resulting_product": r.resulting_product_id.display_name if r.resulting_product_id else None,
+                "resulting_unit_price": r.resulting_unit_price if r.state == "completed" else None,
+                "completed_at": fields.Datetime.to_string(r.completed_at) if r.completed_at else None,
+            } for r in procurement_resolutions],
+        }
 
     _idempotency_unique = models.Constraint(
         "UNIQUE(presenter_id, idempotency_key)", "An idempotency key can identify only one PortAuth decision."
@@ -163,7 +286,7 @@ class PortAuthAttempt(models.Model):
         [
             ("pending", "Pending"), ("committed", "Committed"),
             ("rolled_back", "Rolled back"), ("denied", "Denied"),
-            ("error", "Error"), ("replayed", "Replayed"),
+            ("error", "Error"), ("replayed", "Replayed"), ("checked", "Checked only"),
         ],
         required=True, readonly=True, default="pending", index=True,
     )
@@ -172,6 +295,13 @@ class PortAuthAttempt(models.Model):
     detail = fields.Char(readonly=True)
     engine_audit_id = fields.Char(readonly=True)
     engine_response_json = fields.Text(readonly=True)
+    engine_response_pretty_json = fields.Text(
+        string="Formatted engine response", compute="_compute_engine_response_pretty_json")
+
+    @api.depends("engine_response_json")
+    def _compute_engine_response_pretty_json(self):
+        for attempt in self:
+            attempt.engine_response_pretty_json = pretty_json(attempt.engine_response_json)
 
     _request_unique = models.Constraint(
         "UNIQUE(request_id)", "The PortAuth attempt request ID must be unique."

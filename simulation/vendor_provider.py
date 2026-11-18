@@ -61,12 +61,13 @@ def preflight():
             'versions': {'portauth': engine['sourceRevision'], 'capstone_portauth_extension': '1', 'brenner': receiver['extensionVersion']}}
 
 
-def prepare(request, buyer_binding, audiences):
+def prepare(request, buyer_binding, audiences, root_credential=None):
     order, offer = request['order'], request['offer']
     ctx = AuthorizationContext(buyer_binding['po_ref'], str(buyer_binding['line_id']),
                                float(order['original_unit_price']), order['currency'])
-    root = issue_root(ctx, datetime.now(timezone.utc), os.environ.get('PORTAUTH_ISSUER_URL', 'http://127.0.0.1:3100'),
-                      os.environ.get('PORTAUTH_ISSUER_KEY', 'dev-issuer-key-change-me'), audiences=audiences)['credential']
+    root = root_credential or issue_root(
+        ctx, datetime.now(timezone.utc), os.environ.get('PORTAUTH_ISSUER_URL', 'http://127.0.0.1:3100'),
+        os.environ.get('PORTAUTH_ISSUER_KEY', 'dev-issuer-key-change-me'), audiences=audiences)['credential']
     seed = {'namespace': request['namespace'], 'po_ref': buyer_binding['po_ref'],
             'line_id': str(buyer_binding['line_id']), 'offer_id': offer['offer_id'],
             'original_price': order['original_unit_price'], 'unit_price': offer['unit_price'],

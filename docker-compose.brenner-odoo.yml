@@ -27,6 +27,8 @@ services:
       PASSWORD: odoo
       PYTHONPATH: /opt/brenner/dependencies:/opt/capstone
       BRENNER_ENGINE_URL: http://brenner-engine:3200
+      PORTAUTH_ISSUER_URL: http://portauth-issuer:3100
+      PORTAUTH_ISSUER_KEY: ${PORTAUTH_ISSUER_KEY:-dev-issuer-key-change-me}
       BRENNER_ADMIN_KEY: ${BRENNER_ADMIN_KEY:-brenner-setup-dev-only}
       BRENNER_ROOT_JWKS_FILE: /srv/jwks/buyer_issuer.json
     command: [odoo, --database=brenner_trial, --db-filter=^brenner_trial$, --no-database-list]

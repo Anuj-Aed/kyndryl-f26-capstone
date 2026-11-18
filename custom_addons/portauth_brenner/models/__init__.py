@@ -1,1 +1,1 @@
-from . import supplier, sale_order
+from . import administration, supplier, sale_order

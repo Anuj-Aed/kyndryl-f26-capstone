@@ -81,7 +81,9 @@ class TestFinanceSeed(TransactionCase):
         users = self.agents()
         purchase = "purchase.group_purchase_user"
         invoice = "account.group_account_invoice"
-        self.assertFalse(users["coordinator"].has_group(purchase))
+        # Coordinator can read the purchase candidate for its root-level
+        # authorization preview; protected writes remain PortAuth-gated.
+        self.assertTrue(users["coordinator"].has_group(purchase))
         self.assertFalse(users["coordinator"].has_group(invoice))
         self.assertTrue(users["procurement"].has_group(purchase))
         self.assertFalse(users["procurement"].has_group(invoice))

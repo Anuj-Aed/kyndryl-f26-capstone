@@ -20,7 +20,7 @@ from pathlib import Path
 from portauth_chain.authorization import authorize
 from portauth_chain.fixtures import build_valid_chain, payment_context
 from portauth_chain.keys import KEY_NAMES, generate_private_jwk, kid_for
-from portauth_chain.profiles import AGENTS, DEMO_CONTEXT
+from portauth_chain.profiles import AGENTS, DEMO_CONTEXT, request_context
 
 THRESHOLD_MS = 50.0
 # Pre-serialized once. JSON parsing and interpretation still happen in authorize.
@@ -106,13 +106,35 @@ def run_case(arguments, *, calls=100, warmup=20, clock=time.perf_counter_ns):
 def workloads():
     # Real ES256 JWTs from the existing profiles; no persistent keys or credentials.
     signers = {name: generate_private_jwk(kid_for(name)) for name in KEY_NAMES}
-    tokens = build_valid_chain(signers, DEMO_CONTEXT, datetime.now(timezone.utc))
-    context = payment_context(DEMO_CONTEXT)
-    common = dict(operation=context.pop("action"), resource=context.pop("resource"),
-                  context=context, idempotency_key="w5.4-overhead-attempt", engine_url="http://verifier.invalid")
+    tokens = build_valid_chain(signers, DEMO_CONTEXT, datetime.now(timezone.utc), bill_id="42")
+
+    def arguments(chain, presenter, context, name):
+        context = dict(context)
+        return dict(
+            credentials=chain,
+            presenter_id=presenter,
+            operation=context.pop("action"),
+            resource=context.pop("resource"),
+            context=context,
+            idempotency_key="w5.4-overhead-" + name,
+            engine_url="http://verifier.invalid",
+        )
+
+    purchase = request_context(
+        DEMO_CONTEXT, "purchase_order:write_line",
+        vendorRef="V-VENDOR", amount=7000.0, priceIncreasePct=4.9,
+    )
+    bill = request_context(
+        DEMO_CONTEXT, "vendor_bill:post",
+        vendorRef="V-VENDOR", amount=7000.0, priceIncreasePct=4.9, billId="42",
+    )
+    payment = payment_context(DEMO_CONTEXT)
+    payment["billId"] = "42"
     return {
-        "single": dict(common, credentials=tokens[0], presenter_id=AGENTS["coordinator"]),
-        "delegated_chain": dict(common, credentials=tokens, presenter_id=AGENTS["payments"]),
+        # Preserve the two historical names so existing report consumers do not break.
+        "single": arguments(tokens[0], AGENTS["coordinator"], purchase, "single"),
+        "two_delegations": arguments(tokens[:3], AGENTS["ap"], bill, "two-delegations"),
+        "delegated_chain": arguments(tokens, AGENTS["payments"], payment, "delegated-chain"),
     }
 
 

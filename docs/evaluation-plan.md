@@ -35,8 +35,8 @@ the presence of working-tree changes are recorded.
 | --- | --- |
 | 100% pass rate across 20+ functional credential cases | Existing issuance, profiles, wallet/delegation, chain transport and supplier lifecycle tests: 73 named component cases today. Skips, subtest failures, missing imports and class setup/cleanup errors fail the group. |
 | Ten complete manufacturer/vendor workflows | Ten fresh S01 runs: create root, delegate, modify the PO, accept vendor order, post bill, pay, send remittance. Each run uses its own immutable namespace, validates persisted state/native receipts, then independently verifies signed audits and bill state. These are ten executions of the successful workflow, rather than ten different business scenarios. |
-| 100% rejection of unauthorized, expired or revoked credentials | All 24 engine-level attacks at both engines, root and child revocation at both protected business receivers, and the existing 13-case Odoo payment-boundary deny suite. Revocation must first pass a positive control. Denial reasons, signed audits and unchanged business state are required; outages never count as security successes. |
-| Zero privilege escalations across 20+ adversarial cases | 24 distinct attacks, each checked at both engines (48 evaluations), including permission additions, removed/retargeted constraints, amount/currency/vendor widening, invalid signatures/links, expiration and audience mismatch. All expected denials must be verified, with zero unexpected permits. |
+| 100% rejection of unauthorized, expired or revoked credentials | All 25 engine-level attacks at both engines, root and child revocation at both protected business receivers, and the 14-case Odoo payment-boundary deny suite. Revocation must first pass a positive control. Denial reasons, signed audits and unchanged business state are required; outages never count as security successes. |
+| Zero privilege escalations across 20+ adversarial cases | 25 distinct attacks, each checked at both engines (50 evaluations), including permission additions, removed/retargeted constraints, amount/currency/vendor widening, invalid signatures/links, expiration and audience mismatch. All expected denials must be verified, with zero unexpected permits. |
 | Two independent organizational environments | Odoo and Brenner retain their existing separate receivers/engines. Require distinct configured engine URLs, two receiver audiences, valid-chain positive controls, all adversarial checks and both revocations at each organization. |
 | At least 95% across 100 Odoo–PortAuth–agent integration requests | A fresh S01 seed supplies a live root and registered procurement delegation. Perform 100 protected PO-line writes with distinct request keys. Each request must have a committed native receipt, matching persisted price/product, its own decision and audit ID, a valid signed audit, and matching independently exported evidence. At least 95 must succeed. |
 | Average authorization verification under five seconds | Twenty serial live HTTP authorization calls per engine using a registered four-link chain. Measure the complete `authorize()` call with a monotonic timer; exclude fixture setup and subsequent audit retrieval. Require every sample to be a verified permit and average strictly below 5,000 ms for each engine. This measures verifier latency; workflow/state-read timings are separate. |
@@ -48,8 +48,9 @@ registered authority stops working at both organizations. Credential issuance
 and retrieval use the existing seed/issuer, wallet, registration, transport and
 native-evidence interfaces.
 
-The new signed-attack matrix extends the original WBS fixtures without changing
-their 13-case contract. The original integration, deny, simulation and Odoo
+The signed-attack matrix extends the boundary fixtures with focused delegation
+attacks. The boundary suite includes an explicit wrong-vendor request-constraint
+case. The original integration, deny, simulation and Odoo
 module tests remain available. Run all Python regressions with:
 
 ```bash

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from evaluation.cases import ADVERSARIAL_CASES
 from portauth_chain.fixtures import build_valid_chain
 from portauth_chain.profiles import BUYER_AUDIENCE, DEMO_CONTEXT
+from portauth_chain.tokens import decode_unverified
 from tests.chain_oracle import diagnose
 from tests.test_fixtures import make_signers, jwks_by_issuer
 
@@ -25,7 +26,16 @@ class EvaluationAttackTests(unittest.TestCase):
 def _attack_test(fixture):
     def test(self):
         chain = fixture.build(self.signers, DEMO_CONTEXT, NOW, bill_id="103")
-        self.assertEqual(diagnose(chain, self.public, BUYER_AUDIENCE, NOW), fixture.expected_error)
+        result = diagnose(chain, self.public, BUYER_AUDIENCE, NOW)
+        if fixture.expected_constraint:
+            # The structural oracle validates credentials, not the request that
+            # an engine compares with a request-scoped constraint.
+            self.assertIsNone(result)
+            constraint = next(c for c in decode_unverified(chain[0])["constraints"]
+                              if c.get("field") == fixture.expected_constraint)
+            self.assertNotIn("V-VENDOR", constraint["allowed"])
+        else:
+            self.assertEqual(result, fixture.expected_error)
     test.__doc__ = fixture.proves
     return test
 

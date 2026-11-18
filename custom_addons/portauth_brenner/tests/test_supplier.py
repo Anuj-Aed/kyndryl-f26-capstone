@@ -171,3 +171,27 @@ class TestSupplierOdoo(TransactionCase):
         self.assertEqual((status, result['status']), (403, 'DENY'))
         self.assertEqual(self.order.state, 'draft')
         self.assertFalse(self.scenario.remittance_ids)
+
+    def test_denied_preview_names_vendor_constraint(self):
+        self.verifier.return_value = AuthorizationResult(False, 'vendor-denied', error='constraint_failed', response={
+            'constraint_results': [{'pass': False, 'field': 'vendorRef', 'expected': 'V-OTHER', 'actual': 'V-VENDOR'}]})
+        status, result = self.receiver.handle('/order/check', self.body, self.chain, 'wrong-vendor-preview')
+        self.assertEqual((status, result['status'], result['constraint']), (403, 'DENY', 'vendorRef'))
+        self.assertEqual(self.order.state, 'draft')
+
+    def test_denial_names_stateful_constraint_from_all_engine_shapes(self):
+        for key in ('statefulConstraintResults', 'statefulResults', 'stateful_results'):
+            with self.subTest(key=key):
+                self.verifier.return_value = AuthorizationResult(False, 'cumulative-denied',
+                    error='stateful_limit_exceeded', response={key: [{
+                        'type': 'CumulativeLimitConstraint', 'field': 'committedAmount',
+                        'pass': False, 'expected': '<= 5245', 'actual': 10490}]})
+                status, result = self.receiver.handle('/order/check', self.body, self.chain, 'cumulative-' + key)
+                self.assertEqual((status, result['status'], result['constraint']),
+                                 (403, 'DENY', 'committedAmount'))
+
+    def test_preview_does_not_reserve_committed_amount_but_accept_does(self):
+        self.receiver.handle('/order/check', self.body, self.chain, 'preview-amount')
+        self.assertEqual(self.verifier.call_args.kwargs['context']['committedAmount'], 0)
+        self.accept('accept-amount')
+        self.assertEqual(self.verifier.call_args.kwargs['context']['committedAmount'], 5245.0)
