@@ -115,9 +115,9 @@ def main():
         vendor_compose = compose(vendor_project, vendor_files)
         database = 'brenner_alltests_' + uuid4().hex[:12]
         try:
-            stage('Brenner native Odoo tests', vendor_compose + ['run', '--rm', '--no-deps', 'brenner-odoo', 'odoo',
-                  '--database=' + database, '--init=portauth_brenner', '--without-demo=all', '--test-enable',
-                  '--test-tags=/portauth_brenner', '--stop-after-init'], native=True)
+            stage('Supplier native Odoo tests (shared addon)', vendor_compose + ['run', '--rm', '--no-deps', 'brenner-odoo', 'odoo',
+                  '--database=' + database, '--init=portauth_odoo', '--without-demo=all', '--test-enable',
+                  '--test-tags=/portauth_odoo', '--stop-after-init'], native=True)
         finally:
             subprocess.run(vendor_compose + ['exec', '-T', 'brenner-odoo-db', 'dropdb', '-U', 'odoo', '--if-exists', database],
                            check=True, stdout=subprocess.DEVNULL)

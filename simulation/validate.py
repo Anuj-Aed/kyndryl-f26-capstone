@@ -51,6 +51,11 @@ def integer(value: str, minimum: int = 1) -> int:
     return int(value)
 
 
+def _require(condition, message):
+    if not condition:
+        raise FixtureError(message)
+
+
 class Dataset:
     def __init__(self, root: Path = DEFAULT_DATA):
         self.root = Path(root)
@@ -101,94 +106,127 @@ class Dataset:
         return dict(self.tables["buyer/policies"][0])
 
     def _validate(self):
-        def require(condition, message):
-            if not condition:
-                raise FixtureError(message)
-
         companies, products = self.index("shared/companies"), self.index("shared/products")
         orders, journals = self.index("buyer/orders"), self.index("buyer/journals")
         catalog = self.index("supplier/catalog", "supplier_sku")
         offers, policy = self.index("supplier/offers"), self.policy
-        require(len(companies) == 2 and sorted(c["role"] for c in companies.values()) == ["buyer", "supplier"],
-                "exactly one buyer and one supplier are required")
-        require(len(self.tables["buyer/policies"]) == 1, "exactly one buyer policy is supported")
-        require(len(catalog) == len(self.tables["supplier/catalog"]), "duplicate catalog SKU")
-        require(len({p["supplier_sku"] for p in products.values()}) == len(products), "duplicate product SKU")
+        self._validate_companies_policy(companies, products, journals, catalog, policy)
+        self._validate_orders_bills(companies, products, orders, policy)
+        self._validate_supplier_data(companies, products, catalog, offers)
+        self._validate_scenarios(companies, products, orders, journals, catalog, offers, policy)
+        self._validate_expectations()
+
+    def _validate_companies_policy(self, companies, products, journals, catalog, policy):
+        _require(len(companies) == 2 and sorted(c["role"] for c in companies.values()) == ["buyer", "supplier"],
+                 "exactly one buyer and one supplier are required")
+        _require(len(self.tables["buyer/policies"]) == 1, "exactly one buyer policy is supported")
+        _require(len(catalog) == len(self.tables["supplier/catalog"]), "duplicate catalog SKU")
+        _require(len({p["supplier_sku"] for p in products.values()}) == len(products), "duplicate product SKU")
         for company in companies.values():
-            require(company["currency"] == "USD" and company["email"].endswith(".example.test"),
-                    "demo companies must use USD and example.test contacts")
-        require(policy["vendor_ref"] == "V-VENDOR" and policy["currency"] == "USD", "unsupported policy vendor/currency")
+            _require(company["currency"] == "USD" and company["email"].endswith(".example.test"),
+                     "demo companies must use USD and example.test contacts")
+        _require(policy["vendor_ref"] == "V-VENDOR" and policy["currency"] == "USD",
+                 "unsupported policy vendor/currency")
         # Profiles are shared WBS code, not an independently configurable policy engine.
         from portauth_chain.profiles import ROOT_AMOUNT_CAP, PAYMENT_AMOUNT_CAP, PRICE_INCREASE_CAP_PCT, PAYMENT_WINDOW
-        require(money(policy["action_cap"]) == ROOT_AMOUNT_CAP and money(policy["payment_cap"]) == PAYMENT_AMOUNT_CAP
-                and money(policy["max_price_increase_pct"]) == PRICE_INCREASE_CAP_PCT
-                and integer(policy["payment_window_minutes"]) * 60 == PAYMENT_WINDOW.total_seconds()
-                and policy["allowed_journal"] == "BNK1", "CSV policy differs from WBS credential profiles")
-        require(policy["allowed_journal"] in journals, "approved journal missing")
+        _require(money(policy["action_cap"]) == ROOT_AMOUNT_CAP and money(policy["payment_cap"]) == PAYMENT_AMOUNT_CAP
+                 and money(policy["max_price_increase_pct"]) == PRICE_INCREASE_CAP_PCT
+                 and integer(policy["payment_window_minutes"]) * 60 == PAYMENT_WINDOW.total_seconds()
+                 and policy["allowed_journal"] == "BNK1", "CSV policy differs from WBS credential profiles")
+        _require(policy["allowed_journal"] in journals, "approved journal missing")
         for journal in journals.values():
-            require(journal["type"] == "bank" and journal["currency"] == "USD", "invalid demo journal")
+            _require(journal["type"] == "bank" and journal["currency"] == "USD", "invalid demo journal")
+
+    def _validate_orders_bills(self, companies, products, orders, policy):
         for order in orders.values():
-            require(order["buyer_id"] in companies and order["supplier_id"] in companies, "order company missing")
-            require(companies[order["buyer_id"]]["role"] == "buyer" and companies[order["supplier_id"]]["role"] == "supplier",
-                    "order company roles are reversed")
-            require(companies[order["supplier_id"]]["counterparty_ref"] == policy["vendor_ref"], "vendor reference mismatch")
-            require(order["product_ref"] in products, "order product missing")
+            _require(order["buyer_id"] in companies and order["supplier_id"] in companies, "order company missing")
+            _require(companies[order["buyer_id"]]["role"] == "buyer"
+                     and companies[order["supplier_id"]]["role"] == "supplier", "order company roles are reversed")
+            _require(companies[order["supplier_id"]]["counterparty_ref"] == policy["vendor_ref"],
+                     "vendor reference mismatch")
+            _require(order["product_ref"] in products, "order product missing")
             integer(order["quantity"])
             integer(order["delivery_days"])
-            require(money(order["original_unit_price"]) > 0, "baseline must be positive")
-            require(order["currency"] == "USD" and money(order["tax_pct"]) == money(order["freight"]) == 0,
-                    "demo requires USD and explicit zero tax/freight")
+            _require(money(order["original_unit_price"]) > 0, "baseline must be positive")
+            _require(order["currency"] == "USD" and money(order["tax_pct"]) == money(order["freight"]) == 0,
+                     "demo requires USD and explicit zero tax/freight")
         bills = self.index("buyer/bills", "order_template_id")
-        require(len(bills) == len(self.tables["buyer/bills"]) and set(bills) == set(orders), "one bill template per order required")
+        _require(len(bills) == len(self.tables["buyer/bills"]) and set(bills) == set(orders),
+                 "one bill template per order required")
         for bill in bills.values():
-            require(bill["state"] == "draft" and bill["payment_terms"] == "on_invoice", "bill must start draft and unpaid")
+            _require(bill["state"] == "draft" and bill["payment_terms"] == "on_invoice",
+                     "bill must start draft and unpaid")
+
+    def _validate_supplier_data(self, companies, products, catalog, offers):
         for entry in catalog.values():
-            require(entry["supplier_id"] in companies and companies[entry["supplier_id"]]["role"] == "supplier", "invalid catalog company")
-            require(entry["product_ref"] in products and products[entry["product_ref"]]["supplier_sku"] == entry["supplier_sku"], "catalog SKU mismatch")
+            _require(entry["supplier_id"] in companies and companies[entry["supplier_id"]]["role"] == "supplier",
+                     "invalid catalog company")
+            _require(entry["product_ref"] in products
+                     and products[entry["product_ref"]]["supplier_sku"] == entry["supplier_sku"],
+                     "catalog SKU mismatch")
             integer(entry["stock_qty"], 0)
             integer(entry["lead_time_days"])
             money(entry["unit_price"])
-            require(entry["currency"] == "USD", "catalog currency mismatch")
+            _require(entry["currency"] == "USD", "catalog currency mismatch")
         for offer in offers.values():
-            require(offer["original_sku"] in catalog and offer["substitute_sku"] in catalog, "offer SKU missing")
-            require(offer["supplier_id"] == catalog[offer["substitute_sku"]]["supplier_id"], "offer supplier mismatch")
+            _require(offer["original_sku"] in catalog and offer["substitute_sku"] in catalog, "offer SKU missing")
+            _require(offer["supplier_id"] == catalog[offer["substitute_sku"]]["supplier_id"],
+                     "offer supplier mismatch")
             integer(offer["lead_time_days"])
             integer(offer["valid_for_minutes"])
-            require(money(offer["unit_price"]) > 0 and offer["currency"] == "USD", "invalid offer price/currency")
+            _require(money(offer["unit_price"]) > 0 and offer["currency"] == "USD", "invalid offer price/currency")
         messages = self.index("supplier/messages", "offer_id")
-        require(len(messages) == len(self.tables["supplier/messages"]) and set(messages) == set(offers), "one message per offer required")
+        _require(len(messages) == len(self.tables["supplier/messages"]) and set(messages) == set(offers),
+                 "one message per offer required")
         for message in messages.values():
-            require(all(message[k].endswith(".example.test") for k in ("from_email", "to_email")), "invalid fixture contact")
+            _require(all(message[k].endswith(".example.test") for k in ("from_email", "to_email")),
+                     "invalid fixture contact")
             try:
                 fields = list(Formatter().parse(message["body_template"]))
             except ValueError:
                 raise FixtureError("malformed message template") from None
-            require(all(field in (None, "offer_id", "quantity", "unit_price", "lead_time_days") and not spec and not conv
-                        for _, field, spec, conv in fields), "unsupported message template field")
+            _require(all(field in (None, "offer_id", "quantity", "unit_price", "lead_time_days")
+                         and not spec and not conv for _, field, spec, conv in fields),
+                     "unsupported message template field")
+
+    def _validate_scenarios(self, companies, products, orders, journals, catalog, offers, policy):
         for scenario in self.scenarios.values():
-            require(re.fullmatch(r"S[0-9]{2}", scenario["scenario_id"]), "invalid scenario ID")
-            require(scenario["order_template_id"] in orders and scenario["offer_id"] in offers and scenario["journal_code"] in journals,
-                    "scenario references missing fixture")
-            require(scenario["credential_case"] in {"valid", "unknown_issuer", "expired_payment", "tampered"}, "invalid credential case")
-            require(scenario["probe_mode"] in {"normal", "both_receivers", "vendor_only", "repeat_payment"}, "invalid probe mode")
+            _require(re.fullmatch(r"S[0-9]{2}", scenario["scenario_id"]), "invalid scenario ID")
+            _require(scenario["order_template_id"] in orders and scenario["offer_id"] in offers
+                     and scenario["journal_code"] in journals, "scenario references missing fixture")
+            _require(scenario["credential_case"] in {"valid", "unknown_issuer", "expired_payment", "tampered"},
+                     "invalid credential case")
+            _require(scenario["probe_mode"] in {"normal", "both_receivers", "vendor_only", "repeat_payment"},
+                     "invalid probe mode")
             order, offer = orders[scenario["order_template_id"]], offers[scenario["offer_id"]]
-            require(offer["supplier_id"] == order["supplier_id"] and offer["customer_ref"] == companies[order["buyer_id"]]["counterparty_ref"], "offer company reference mismatch")
-            require(products[order["product_ref"]]["supplier_sku"] == offer["original_sku"], "offer original product mismatch")
-            require(integer(catalog[offer["original_sku"]]["stock_qty"], 0) < integer(order["quantity"]), "substitution scenario requires an original-product shortage")
-            require(integer(catalog[offer["substitute_sku"]]["stock_qty"], 0) >= integer(order["quantity"]), "insufficient substitute stock")
+            _require(offer["supplier_id"] == order["supplier_id"]
+                     and offer["customer_ref"] == companies[order["buyer_id"]]["counterparty_ref"],
+                     "offer company reference mismatch")
+            _require(products[order["product_ref"]]["supplier_sku"] == offer["original_sku"],
+                     "offer original product mismatch")
+            _require(integer(catalog[offer["original_sku"]]["stock_qty"], 0) < integer(order["quantity"]),
+                     "substitution scenario requires an original-product shortage")
+            _require(integer(catalog[offer["substitute_sku"]]["stock_qty"], 0) >= integer(order["quantity"]),
+                     "insufficient substitute stock")
             substitute = products[catalog[offer["substitute_sku"]]["product_ref"]]
-            require(all(substitute[attr] == policy["required_" + attr] for attr in ("connection", "language", "size")), "unsuitable product")
-            require(integer(offer["lead_time_days"]) <= integer(order["delivery_days"]), "offer delivery too late")
+            _require(all(substitute[attr] == policy["required_" + attr]
+                         for attr in ("connection", "language", "size")), "unsuitable product")
+            _require(integer(offer["lead_time_days"]) <= integer(order["delivery_days"]),
+                     "offer delivery too late")
             # Do not pre-reject price, payment amount, or journal policy violations.
+
+    def _validate_expectations(self):
         covered = set()
         for expected in self.tables["expectations"]:
-            require(expected["scenario_id"] in self.scenarios and expected["checkpoint"] in CHECKPOINTS, "unknown expected checkpoint")
-            require(expected["expected_status"] in {"PERMIT", "DENY"}, "invalid expected verdict")
-            require((expected["expected_status"] == "DENY") == bool(expected["expected_constraint"]), "denial reason required only for DENY")
+            _require(expected["scenario_id"] in self.scenarios and expected["checkpoint"] in CHECKPOINTS,
+                     "unknown expected checkpoint")
+            _require(expected["expected_status"] in {"PERMIT", "DENY"}, "invalid expected verdict")
+            _require((expected["expected_status"] == "DENY") == bool(expected["expected_constraint"]),
+                     "denial reason required only for DENY")
             for field in COUNTS:
                 integer(expected["expected_" + field], 0)
             covered.add(expected["scenario_id"])
-        require(covered == set(self.scenarios), "every scenario needs expectations")
+        _require(covered == set(self.scenarios), "every scenario needs expectations")
 
 
 def main(argv=None):

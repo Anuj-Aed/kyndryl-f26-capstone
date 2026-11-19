@@ -6,17 +6,17 @@ import os
 
 from odoo import api, Command, fields, models
 from odoo.exceptions import AccessError, ValidationError
-from brenner.state import identifier, money
+from portauth_chain.values import identifier, money
 from portauth_chain.json_display import pretty_json
-from ..security_scope import internal_scope, require_scope
+from ..supplier_scope import internal_scope, require_scope
 
 SEED_FIELDS = {'namespace', 'po_ref', 'line_id', 'offer_id', 'original_price', 'unit_price',
                'quantity', 'currency', 'vendor_ref', 'customer_ref'}
 
 
 class Scenario(models.Model):
-    _name = 'brenner.scenario'
-    _description = 'Isolated Brenner supplier transaction'
+    _name = 'portauth.supplier.scenario'
+    _description = 'Isolated supplier transaction'
     _rec_name = 'namespace'
     _namespace_unique = models.Constraint('UNIQUE(namespace)', 'Supplier namespace already exists.')
     _resource_unique = models.Constraint('UNIQUE(po_ref, line_ref)', 'Supplier PO/line already exists.')
@@ -26,9 +26,9 @@ class Scenario(models.Model):
     line_ref = fields.Char(compute='_compute_reference', store=True)
     payment_json = fields.Json()
     seed_pretty_json = fields.Text(string='Formatted supplier offer', compute='_compute_pretty_json')
-    payment_pretty_json = fields.Text(string='Formatted Caldwell payment', compute='_compute_pretty_json')
+    payment_pretty_json = fields.Text(string='Formatted customer payment', compute='_compute_pretty_json')
     order_id = fields.Many2one('sale.order', readonly=True, ondelete='restrict')
-    remittance_ids = fields.One2many('brenner.remittance', 'scenario_id', readonly=True)
+    remittance_ids = fields.One2many('portauth.supplier.remittance', 'scenario_id', readonly=True)
 
     @api.depends('seed_json')
     def _compute_reference(self):
@@ -86,10 +86,10 @@ class Scenario(models.Model):
                 'list_price': float(data['unit_price']), 'taxes_id': [Command.clear()]})
             pricelist = self.env['product.pricelist'].search([('currency_id', '=', currency.id)], limit=1)
             if not pricelist:
-                pricelist = self.env['product.pricelist'].create({'name': 'Brenner USD', 'currency_id': currency.id})
+                pricelist = self.env['product.pricelist'].create({'name': 'Supplier USD', 'currency_id': currency.id})
             order = self.env['sale.order'].create({
                 'partner_id': customer.id, 'client_order_ref': data['po_ref'],
-                'pricelist_id': pricelist.id, 'brenner_scenario_id': scenario.id,
+                'pricelist_id': pricelist.id, 'portauth_supplier_scenario_id': scenario.id,
                 'order_line': [Command.create({'product_id': product.id,
                     'name': product.name, 'product_uom_qty': data['quantity'],
                     'product_uom_id': product.uom_id.id, 'price_unit': float(data['unit_price']),
@@ -124,7 +124,7 @@ class Scenario(models.Model):
 
     def _export(self):
         self.ensure_one()
-        attempts = self.env['brenner.attempt'].search([('namespace', '=', self.namespace)], order='id')
+        attempts = self.env['portauth.supplier.attempt'].search([('namespace', '=', self.namespace)], order='id')
         logical, records, audit_ids = {}, [], set()
         for attempt in attempts:
             response = dict(attempt.response_json)
@@ -134,7 +134,7 @@ class Scenario(models.Model):
                             'evaluated_audit_id': attempt.engine_audit_id or None, **response})
             if attempt.engine_audit_id:
                 audit_ids.add(attempt.engine_audit_id)
-        engine = os.environ.get('BRENNER_ENGINE_URL', 'http://brenner-engine:3200').rstrip('/')
+        engine = os.environ.get('PORTAUTH_ENGINE_URL', 'http://portauth-engine:3200').rstrip('/')
         exports = {}
         for audit_id in sorted(audit_ids):
             with urlopen(engine + '/audit/records/' + quote(audit_id, safe=''), timeout=5) as response:
@@ -146,10 +146,10 @@ class Scenario(models.Model):
 
 
 class Remittance(models.Model):
-    _name = 'brenner.remittance'
+    _name = 'portauth.supplier.remittance'
     _description = 'Authorized supplier remittance notification'
     _scenario_unique = models.Constraint('UNIQUE(scenario_id)', 'One remittance per supplier order.')
-    scenario_id = fields.Many2one('brenner.scenario', required=True, ondelete='restrict', readonly=True)
+    scenario_id = fields.Many2one('portauth.supplier.scenario', required=True, ondelete='restrict', readonly=True)
     order_id = fields.Many2one('sale.order', required=True, ondelete='restrict', readonly=True)
     payment_ref = fields.Char(required=True, readonly=True)
     bill_ref = fields.Char(required=True, readonly=True)
@@ -171,17 +171,17 @@ class Remittance(models.Model):
 
 
 class Receipt(models.Model):
-    _name = 'brenner.receipt'
+    _name = 'portauth.supplier.receipt'
     _description = 'Atomic supplier execution receipt'
     _key_unique = models.Constraint('UNIQUE(scenario_id, key)', 'Supplier receipt key already exists.')
-    scenario_id = fields.Many2one('brenner.scenario', required=True, ondelete='restrict')
+    scenario_id = fields.Many2one('portauth.supplier.scenario', required=True, ondelete='restrict')
     key = fields.Char(required=True, index=True)
     fingerprint = fields.Char(required=True)
     response_json = fields.Json(required=True)
 
 
 class Attempt(models.Model):
-    _name = 'brenner.attempt'
+    _name = 'portauth.supplier.attempt'
     _description = 'Supplier authorization attempt'
     namespace = fields.Char(required=True, index=True)
     key = fields.Char(required=True, index=True)

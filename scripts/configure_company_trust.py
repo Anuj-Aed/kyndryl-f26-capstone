@@ -1,4 +1,4 @@
-"""Brenner-only trust setup; never issues, registers, or revokes credentials."""
+"""Configure one company's independent PortAuth trust registry."""
 import argparse
 import json
 import os
@@ -36,7 +36,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True, help="reviewed public-only JWKS directory")
     parser.add_argument("--output", type=Path, default=Path(".portauth/brenner/jwks"))
-    parser.add_argument("--register", action="store_true", help="replace ONLY Brenner's trust registry on 127.0.0.1:3400")
+    parser.add_argument("--register", action="store_true", help="replace only this company's configured trust registry")
     args = parser.parse_args(argv)
     # The real issuer signs roots; the offline fixture buyer key is unrelated.
     issuer = os.environ.get("PORTAUTH_ISSUER_URL", "http://127.0.0.1:3100").rstrip("/")
@@ -64,7 +64,7 @@ def main(argv=None):
         for row in trust_entries():
             with urlopen(Request(base, data=json.dumps(row).encode(), headers=headers, method="POST"), timeout=5):
                 pass
-        print("Brenner trust configured. Restart brenner-engine to clear any old JWKS cache.")
+        print("Company trust configured. Restart its engine to clear any old JWKS cache.")
 
 
 if __name__ == "__main__":

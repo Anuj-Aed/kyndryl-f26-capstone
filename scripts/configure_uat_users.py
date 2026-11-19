@@ -10,7 +10,7 @@ from odoo import Command
 
 credential_file = os.environ.get("UAT_CREDENTIAL_FILE", "/run/secrets/uat-logins.json")
 module = os.environ["UAT_ROLE_MODULE"]
-if module not in {"portauth_odoo", "portauth_brenner"}:
+if module != "portauth_odoo":
     raise RuntimeError(f"unsupported UAT role module: {module}")
 
 with open(credential_file, encoding="utf-8") as stream:

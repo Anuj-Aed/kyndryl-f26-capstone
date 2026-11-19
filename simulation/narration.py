@@ -23,7 +23,7 @@ def action_description(task, checkpoint):
         "amend": f"Procurement asks to change Caldwell's order to {quantity} replacement keyboards at {price} each ({total} total). "
                  f"That is a {task.increase}% price increase. Caldwell's PortAuth checks the delegated permission before Odoo saves the change.",
         "accept": f"Send the order for {quantity} keyboards ({total}) to Brenner with the same proof of permission. "
-                  "Brenner uses its own PortAuth service to check the request before accepting the order.",
+                  "Brenner's Odoo deployment uses the shared PortAuth addon and its own verifier configuration to check the request before accepting the order.",
         "post": f"Accounts Payable has matched the supplier's accepted order to this bill for {total}. "
                 "Ask Caldwell's Odoo to finalize it in accounting, after PortAuth checks permission. The bill will still need to be paid.",
         "pay": f"Payments asks Caldwell's Odoo to record a {total} payment using bank account {task.proposal['journal_code']}. "
@@ -31,7 +31,7 @@ def action_description(task, checkpoint):
         "pay_repeat": "Send exactly the same payment request again, with its original request identifier. "
                       "Odoo should recognize the earlier payment and return it without creating a second payment.",
         "remit": f"Tell Brenner that Caldwell has recorded the {total} payment, including references to the payment. "
-                 "Brenner checks the permission using its own PortAuth service before saving this payment notice.",
+                 "Brenner's Odoo deployment uses the shared PortAuth addon and its own verifier configuration before saving this payment notice.",
     }[checkpoint]
 
 

@@ -69,8 +69,8 @@ trap restart_odoo_after_failure EXIT
 echo "Fetching and verifying the pinned PortAuth source..."
 ./scripts/fetch_portauth.sh
 
-echo "Building the pinned PortAuth services..."
-docker compose build portauth-issuer portauth-engine
+echo "Building the shared Odoo and pinned PortAuth services..."
+docker compose build odoo portauth-issuer portauth-engine
 
 # Create bind sources as the invoking user before Docker can create them as
 # root on a clean Linux host. Private setup files remain under a 0700 parent;

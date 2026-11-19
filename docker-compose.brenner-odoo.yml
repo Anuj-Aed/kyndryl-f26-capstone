@@ -1,5 +1,5 @@
-# Opt-in local supplier Odoo. Joins the existing verifier network and leaves
-# Caldwell, the issuer, both engines, and the original receiver untouched.
+# Independent supplier company running the same Odoo image and PortAuth addon
+# as the buyer company, with its own database, verifier, keys, and configuration.
 services:
   brenner-odoo-db:
     image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
@@ -15,9 +15,7 @@ services:
       timeout: 3s
       retries: 20
   brenner-odoo:
-    build:
-      context: .
-      dockerfile: docker/brenner/odoo.Dockerfile
+    image: portauth-odoo:local
     depends_on:
       brenner-odoo-db:
         condition: service_healthy
@@ -25,19 +23,18 @@ services:
       HOST: brenner-odoo-db
       USER: odoo
       PASSWORD: odoo
-      PYTHONPATH: /opt/brenner/dependencies:/opt/capstone
-      BRENNER_ENGINE_URL: http://brenner-engine:3200
+      PYTHONPATH: /opt/portauth/dependencies:/opt/capstone
+      PORTAUTH_ENGINE_URL: http://brenner-engine:3200
       PORTAUTH_ISSUER_URL: http://portauth-issuer:3100
       PORTAUTH_ISSUER_KEY: ${PORTAUTH_ISSUER_KEY:-dev-issuer-key-change-me}
-      BRENNER_ADMIN_KEY: ${BRENNER_ADMIN_KEY:-brenner-setup-dev-only}
-      BRENNER_ROOT_JWKS_FILE: /srv/jwks/buyer_issuer.json
-    command: [odoo, --database=brenner_trial, --db-filter=^brenner_trial$, --no-database-list]
+      PORTAUTH_COMPANY_ADMIN_KEY: ${BRENNER_ADMIN_KEY:-brenner-setup-dev-only}
+      PORTAUTH_ROOT_JWKS_FILE: /srv/jwks/buyer_issuer.json
+    command: [odoo, --database=brenner_company, --db-filter=^brenner_company$, --no-database-list]
     ports:
       - "127.0.0.1:8070:8069"
     volumes:
       - ./custom_addons:/mnt/extra-addons:ro
       - ./portauth_chain:/opt/capstone/portauth_chain:ro
-      - ./brenner:/opt/capstone/brenner:ro
       - ./.portauth/brenner/jwks:/srv/jwks:ro
       - brenner-odoo-web-data:/var/lib/odoo
     networks: [default, portauth-shared]

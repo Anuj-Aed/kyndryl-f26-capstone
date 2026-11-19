@@ -6,7 +6,8 @@ COPY vendor/portauth/portauth-issuer/ ./vendor/portauth/portauth-issuer/
 COPY vendor/portauth/portauth-engine/ ./vendor/portauth/portauth-engine/
 COPY vendor/portauth/portauth-db/migrations/ ./vendor/portauth/portauth-db/migrations/
 COPY vendor/portauth/opa/policies/ ./vendor/portauth/opa/policies/
-RUN ./docker/portauth/verify-source.sh
+RUN sed -i 's/\r$//' docker/portauth/verify-source.sh docker/portauth/source.sha256 && \
+    sh ./docker/portauth/verify-source.sh
 
 COPY docker/portauth/extensions/ /extensions/
 RUN node /extensions/apply.mjs /source/vendor/portauth

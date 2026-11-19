@@ -8,9 +8,9 @@ from psycopg2.errors import DeadlockDetected, SerializationFailure
 from odoo import http
 from odoo.exceptions import AccessError, ValidationError
 from odoo.http import request
-from brenner.receiver import Receiver
+from portauth_chain.supplier_receiver import Receiver
 from portauth_chain.header import decode_chain
-from ..repository import OdooStore
+from ..supplier_repository import OdooStore
 
 _logger = logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ def body(limit=131072):
     return value
 
 
-class BrennerController(http.Controller):
+class SupplierController(http.Controller):
     @http.route('/health', type='http', auth='none', methods=['GET'], csrf=False, save_session=False)
     def health(self):
         return reply(200, {'status': 'ok', 'extensionVersion': 'odoo-19-1',
@@ -39,14 +39,14 @@ class BrennerController(http.Controller):
 
     @http.route(ADMIN_ROUTES, type='http', auth='public', methods=['POST'], csrf=False, save_session=False)
     def admin(self):
-        expected = os.environ.get('BRENNER_ADMIN_KEY', 'brenner-setup-dev-only')
+        expected = os.environ.get('PORTAUTH_COMPANY_ADMIN_KEY', '')
         if not expected or not hmac.compare_digest(request.httprequest.headers.get('Authorization', ''), 'Bearer ' + expected):
             return reply(401, {'error': 'unauthorized'})
         try:
             data = body()
             # Administrator-only setup/read boundary. No route can confirm an
             # order or create a remittance; those require the portable chain.
-            model = request.env['brenner.scenario'].sudo()
+            model = request.env['portauth.supplier.scenario'].sudo()
             with request.env.cr.savepoint():
                 if request.httprequest.path == '/admin/seed':
                     return reply(201, model._seed(data))
@@ -65,7 +65,7 @@ class BrennerController(http.Controller):
         except (DeadlockDetected, SerializationFailure):
             raise  # Let Odoo retry the original request and idempotency key.
         except Exception:
-            _logger.exception('Brenner administrative operation failed')
+            _logger.exception('Supplier administrative operation failed')
             return reply(503, {'error': 'administrative_operation_failed'})
 
     @http.route(['/order/check', '/order/accept', '/remittance'], type='http', auth='public', methods=['POST'], csrf=False, save_session=False)
@@ -77,10 +77,10 @@ class BrennerController(http.Controller):
                 raise ValueError('Oversized chain')
             chain = decode_chain(encoded)
             key = request.httprequest.headers.get('Idempotency-Key', '')
-            root_file = Path(os.environ.get('BRENNER_ROOT_JWKS_FILE', '/srv/jwks/buyer_issuer.json'))
+            root_file = Path(os.environ.get('PORTAUTH_ROOT_JWKS_FILE', '/srv/jwks/buyer_issuer.json'))
             root_kid = json.loads(root_file.read_text())['keys'][0]['kid']
-            env = request.env['brenner.scenario'].sudo().env
-            receiver = Receiver(None, engine_url=os.environ.get('BRENNER_ENGINE_URL', 'http://brenner-engine:3200'),
+            env = request.env['portauth.supplier.scenario'].sudo().env
+            receiver = Receiver(None, engine_url=os.environ.get('PORTAUTH_ENGINE_URL', 'http://portauth-engine:3200'),
                                 root_kid=root_kid, store_factory=lambda _path, capability: OdooStore(env, capability))
             status, value = receiver.handle(request.httprequest.path, data, chain, key)
             return reply(status, value)
@@ -89,5 +89,5 @@ class BrennerController(http.Controller):
         except (DeadlockDetected, SerializationFailure):
             raise  # Let Odoo retry the original request and idempotency key.
         except Exception:
-            _logger.exception('Brenner protected operation failed')
+            _logger.exception('Supplier protected operation failed')
             return reply(503, {'status': 'ERROR', 'constraint': 'receiver_unavailable', 'outcome': 'not_committed'})

@@ -58,7 +58,7 @@ exit 0
             scripts = root / 'scripts'
             scripts.mkdir()
             shutil.copyfile(Path('scripts/setup_integrated_stack.sh'), scripts / 'setup_integrated_stack.sh')
-            for name in ('setup_environment.sh', 'setup_guard_demo.sh', 'seed_canonical.sh'):
+            for name in ('setup_environment.sh', 'setup_guard_demo.sh', 'seed_canonical.sh', 'setup_brenner_odoo.sh'):
                 (scripts / name).write_text('#!/bin/sh\n(umask 077; mkdir -p .portauth)\n')
             binaries = root / 'bin'
             binaries.mkdir()
@@ -80,7 +80,7 @@ if 'up' in sys.argv and 'brenner-jwks' in sys.argv:
             python.write_text("""#!/usr/bin/env python3
 import sys
 from pathlib import Path
-if sys.argv[1:3] == ['-m', 'brenner.setup']:
+if sys.argv[1:3] == ['-m', 'scripts.configure_company_trust']:
     public = Path('.portauth/brenner/jwks')
     # Exercise the exact filesystem operations that failed in hosted CI.
     public.chmod(0o755)

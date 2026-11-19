@@ -67,13 +67,11 @@ class PinPolicyTests(unittest.TestCase):
     def test_accepts_baseline_layout(self):
         self.check()
 
-    def test_accepts_w9_layout(self):
+    def test_accepts_shared_engine_with_multiple_company_builds(self):
         self.check(
             dockerfiles={
                 "docker/portauth/issuer.Dockerfile": PORTAUTH_DOCKERFILE,
                 "docker/portauth/engine.Dockerfile": PORTAUTH_DOCKERFILE,
-                "docker/brenner/engine.Dockerfile": PORTAUTH_DOCKERFILE,
-                "docker/brenner/Dockerfile": PINNED_NODE,
             },
             source_commit_args=("*portauth-commit",) * 3,
         )
@@ -83,11 +81,11 @@ class PinPolicyTests(unittest.TestCase):
             self.check(compose_images=("postgres:16",))
 
     def test_rejects_unpinned_base_in_plain_dockerfile(self):
-        with self.assertRaisesRegex(PinPolicyError, r"docker[/\\]brenner[/\\]Dockerfile:1"):
+        with self.assertRaisesRegex(PinPolicyError, r"docker[/\\]odoo[/\\]Dockerfile:1"):
             self.check(
                 dockerfiles={
                     "docker/portauth/issuer.Dockerfile": PORTAUTH_DOCKERFILE,
-                    "docker/brenner/Dockerfile": "FROM odoo:19.0\n",
+                    "docker/odoo/Dockerfile": "FROM odoo:19.0\n",
                 }
             )
 
@@ -96,7 +94,7 @@ class PinPolicyTests(unittest.TestCase):
             self.check(
                 dockerfiles={
                     "docker/portauth/issuer.Dockerfile": PORTAUTH_DOCKERFILE,
-                    "docker/brenner/engine.Dockerfile": PINNED_NODE + "COPY vendor/portauth /app\n",
+                    "docker/portauth/engine.Dockerfile": PINNED_NODE + "COPY vendor/portauth /app\n",
                 }
             )
 

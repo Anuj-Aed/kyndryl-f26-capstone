@@ -72,13 +72,9 @@ More detail is available in [the product goal](docs/product-goal.md), [the simul
 - `simulation/`
   - Deterministic Caldwell/Brenner workflow, eight scenarios, role modules, service providers, browser timeline, reports, and evidence verification.
 - `custom_addons/portauth_odoo/`
-  - Caldwell Odoo module for credential administration, purchase/bill/payment enforcement, idempotency, evidence, Controller follow-up, and scenario setup.
-- `brenner/`
-  - Lightweight supplier receiver with its own state and PortAuth evaluator integration.
-- `custom_addons/portauth_brenner/`
-  - Optional Brenner Odoo implementation for the two-Odoo demonstration.
+  - Company-neutral Odoo module for credential administration, buyer and supplier enforcement, idempotency, evidence, Controller follow-up, and scenario setup. Caldwell and Brenner install this same addon.
 - `docker/` and `docker-compose.yml`
-  - Pinned development images for Odoo, PostgreSQL, PortAuth, OPA, Brenner, and isolated agents.
+  - Pinned development images for Odoo, PostgreSQL, PortAuth, OPA, and isolated agents. Both companies run the exact same locally built Odoo image.
 - `deploy/uat/`
   - Hosted UAT Compose, Caddy, and service configuration.
 - `scripts/`
@@ -98,7 +94,7 @@ More detail is available in [the product goal](docs/product-goal.md), [the simul
 - Docker Desktop or another Docker Engine with Compose v2.
 - `curl` for setup and health checks.
 - Approximately 8 GB of available memory is recommended for the complete local stack.
-- Local ports used by the main stack include `8069`, `8181`, `3100`, `3200`, `3300`, `3400`, and `8771`–`8774`.
+- Local ports used by the integrated stack include `8069`, `8070`, `8181`, `3100`, `3200`, `3400`, and `8771`–`8774`.
 - On ARM systems, Docker must support emulation for the pinned `linux/amd64` OPA image.
 
 All container images, Python dependencies, GitHub Actions, and the upstream PortAuth source revision are pinned. Development passwords and API keys in Compose are intentionally local-only and are not production credentials.
@@ -126,7 +122,7 @@ source .portauth/agents/client.env
 python -m simulation.run --suite full --run-id local-full-$(date -u +%Y%m%dT%H%M%SZ)
 ```
 
-Setup is rerunnable. It creates owner-only generated files under `.portauth/`, installs or upgrades the Caldwell module, registers issuers, seeds fictional records, rotates development credentials, and waits for service health checks.
+Setup is rerunnable. It creates owner-only generated files under `.portauth/`, installs or upgrades the same `portauth_odoo` addon in both company databases, registers issuers, seeds fictional records, rotates development credentials, and waits for service health checks. Caldwell and Brenner keep separate databases, verifier state, keys, and configuration; their application code and container image are identical.
 
 ### Run one scenario with a browser timeline
 
@@ -170,9 +166,9 @@ python -m simulation.validate
 python -m scripts.check_pins
 ```
 
-### Native Caldwell Odoo tests
+### Native Odoo tests
 
-The integrated stack must be running:
+The integrated stack must be running. The full test orchestrator runs the shared addon tests in both company deployments; this focused command runs them against Caldwell:
 
 ```bash
 bash scripts/test_odoo_module.sh
@@ -267,7 +263,7 @@ Use `docker compose -f deploy/uat/docker-compose.agents.yml ps` for the isolated
 ## Credits and attribution
 
 - [Kyndryl's AI Agent Portable Authorization project](https://github.com/kyndryl-open-source/aiagent-portable-authorization) supplies the PortAuth issuer/evaluator design and implementation. This repository builds a pinned upstream revision and carries local integration extensions; see `docker/portauth/source.sha256` and `scripts/fetch_portauth.sh`.
-- [Odoo](https://www.odoo.com/) provides the buyer and optional supplier business applications.
+- [Odoo](https://www.odoo.com/) provides both company business applications.
 - [Open Policy Agent](https://www.openpolicyagent.org/) and [PostgreSQL](https://www.postgresql.org/) are used by the local authorization and application stacks.
 - Project architecture, integration, tests, documentation, and UAT work were created by the capstone team.
 - Generative-AI coding assistants, including OpenAI Codex and Claude Code, assisted with implementation, debugging, tests, and documentation. Team members reviewed and validated AI-assisted work through automated tests and live acceptance runs.

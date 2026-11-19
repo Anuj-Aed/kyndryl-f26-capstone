@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from odoo.exceptions import AccessError
 
-_scope = ContextVar('brenner_authorized_mutation', default=None)
+_scope = ContextVar('portauth_supplier_authorized_mutation', default=None)
 
 
 @contextmanager
