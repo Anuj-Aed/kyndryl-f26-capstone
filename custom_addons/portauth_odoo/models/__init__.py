@@ -7,3 +7,5 @@ from . import purchase_order
 from . import finance_scenario
 from . import account_move
 from . import account_payment
+from . import supplier
+from . import sale_order

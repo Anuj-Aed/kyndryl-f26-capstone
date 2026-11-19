@@ -20,7 +20,10 @@ services:
       - odoo-db-data:/var/lib/postgresql/data
 
   odoo:
-    image: odoo:19.0@sha256:dd9013e669caaa23d26765dc55814655eaeecca7cfc2c265dbabae913bce22fd
+    image: portauth-odoo:local
+    build:
+      context: .
+      dockerfile: docker/odoo/Dockerfile
     depends_on:
       odoo-db:
         condition: service_healthy
@@ -28,7 +31,7 @@ services:
       HOST: odoo-db
       USER: odoo
       PASSWORD: odoo
-      PYTHONPATH: /opt/capstone
+      PYTHONPATH: /opt/portauth/dependencies:/opt/capstone
       PORTAUTH_ENGINE_URL: http://portauth-engine:3200
       PORTAUTH_ISSUER_URL: http://portauth-issuer:3100
       PORTAUTH_ISSUER_KEY: ${PORTAUTH_ISSUER_KEY:-dev-issuer-key-change-me}
@@ -173,7 +176,7 @@ services:
     profiles: [brenner]
     build:
       context: .
-      dockerfile: docker/brenner/engine.Dockerfile
+      dockerfile: docker/portauth/engine.Dockerfile
       args:
         PORTAUTH_SOURCE_COMMIT: *portauth-commit
     environment:
@@ -197,33 +200,8 @@ services:
       timeout: 3s
       retries: 20
 
-  brenner:
-    profiles: [brenner]
-    build:
-      context: .
-      dockerfile: docker/brenner/Dockerfile
-    environment:
-      BRENNER_STATE_DB: /state/supplier.db
-      BRENNER_ENGINE_URL: http://brenner-engine:3200
-      BRENNER_ADMIN_KEY: ${BRENNER_ADMIN_KEY:-brenner-setup-dev-only}
-      BRENNER_ROOT_JWKS_FILE: /srv/jwks/buyer_issuer.json
-    volumes:
-      - brenner-data:/state
-      - ./.portauth/brenner/jwks:/srv/jwks:ro
-    ports:
-      - "127.0.0.1:3300:3300"
-    depends_on:
-      brenner-engine:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3300/health', timeout=2).read()"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-
 volumes:
   odoo-db-data:
   odoo-web-data:
   portauth-db-data:
   brenner-db-data:
-  brenner-data:

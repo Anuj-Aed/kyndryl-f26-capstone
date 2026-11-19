@@ -3,19 +3,19 @@ from datetime import datetime, timezone
 
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, tagged
-from brenner.receiver import Receiver
+from portauth_chain.supplier_receiver import Receiver
 from portauth_chain.authorization import AuthorizationResult
 from portauth_chain.fixtures import build_valid_chain
 from portauth_chain.keys import KEY_NAMES, generate_private_jwk, kid_for
 from portauth_chain.profiles import AuthorizationContext
-from ..repository import OdooStore
+from ..supplier_repository import OdooStore
 
 
 @tagged('post_install', '-at_install')
 class TestSupplierOdoo(TransactionCase):
     def setUp(self):
         super().setUp()
-        self.model = self.env['brenner.scenario']
+        self.model = self.env['portauth.supplier.scenario']
         self.seed = dict(namespace='native-test', po_ref='PO-native', line_id='1', offer_id='Q-049',
                          original_price='50.00', unit_price='52.45', quantity=100,
                          currency='USD', vendor_ref='V-VENDOR', customer_ref='C-CALDWELL')
@@ -41,7 +41,7 @@ class TestSupplierOdoo(TransactionCase):
         self.assertEqual(self.order.state, 'sale')
         self.assertEqual(self.order.amount_total, 5245)
         self.assertEqual(self.scenario._snapshot()['supplier_total'], '5245.00')
-        self.assertEqual(self.env['brenner.receipt'].search_count([('scenario_id', '=', self.scenario.id)]), 1)
+        self.assertEqual(self.env['portauth.supplier.receipt'].search_count([('scenario_id', '=', self.scenario.id)]), 1)
         call = self.verifier.call_args.kwargs
         self.assertEqual(call['engine_url'], 'http://brenner-engine:3200')
         self.assertEqual(call['context']['amount'], 5245)
@@ -51,17 +51,17 @@ class TestSupplierOdoo(TransactionCase):
         status, result = self.accept()
         self.assertEqual((status, result['constraint']), (403, 'credential_revoked'))
         self.assertEqual(self.order.state, 'draft')
-        attempt = self.env['brenner.attempt'].search([('key', '=', 'accept-key')])
+        attempt = self.env['portauth.supplier.attempt'].search([('key', '=', 'accept-key')])
         self.assertEqual(attempt.engine_audit_id, 'deny-audit')
         self.assertEqual(attempt.response_json['outcome'], 'denied')
-        self.assertFalse(self.env['brenner.receipt'].search([('scenario_id', '=', self.scenario.id)]))
+        self.assertFalse(self.env['portauth.supplier.receipt'].search([('scenario_id', '=', self.scenario.id)]))
 
     def test_outage_never_confirms_or_creates_receipt(self):
         self.verifier.return_value = AuthorizationResult(False, 'outage-audit', error='tier1_revocation_unavailable')
         status, result = self.accept()
         self.assertEqual((status, result['status']), (503, 'ERROR'))
         self.assertEqual(self.order.state, 'draft')
-        self.assertFalse(self.env['brenner.receipt'].search([('scenario_id', '=', self.scenario.id)]))
+        self.assertFalse(self.env['portauth.supplier.receipt'].search([('scenario_id', '=', self.scenario.id)]))
 
     def test_direct_confirmation_context_flag_and_model_writes_cannot_bypass(self):
         for order in (self.order, self.order.with_context(portauth_authorized=True)):
@@ -70,7 +70,7 @@ class TestSupplierOdoo(TransactionCase):
             with self.assertRaises(AccessError):
                 order.write({'state': 'sale'})
             with self.assertRaises(AccessError):
-                order.write({'brenner_scenario_id': False})
+                order.write({'portauth_supplier_scenario_id': False})
         with self.assertRaises(AccessError):
             self.order.order_line.write({'price_unit': 1})
         with self.assertRaises(AccessError):
@@ -88,15 +88,15 @@ class TestSupplierOdoo(TransactionCase):
             pass
         self.order.invalidate_recordset()
         self.assertEqual(self.order.state, 'draft')
-        self.assertFalse(self.env['brenner.receipt'].search([('scenario_id', '=', self.scenario.id)]))
+        self.assertFalse(self.env['portauth.supplier.receipt'].search([('scenario_id', '=', self.scenario.id)]))
 
     def test_repeat_uses_native_receipt_without_duplicate_order(self):
         first = self.accept()
         second = self.accept()
         self.assertEqual(first, second)
         self.assertEqual(self.verifier.call_count, 2)  # Still rechecks revocation.
-        self.assertEqual(self.env['brenner.attempt'].search_count([('key', '=', 'accept-key')]), 2)
-        self.assertEqual(self.env['brenner.receipt'].search_count([('scenario_id', '=', self.scenario.id)]), 1)
+        self.assertEqual(self.env['portauth.supplier.attempt'].search_count([('key', '=', 'accept-key')]), 2)
+        self.assertEqual(self.env['portauth.supplier.receipt'].search_count([('scenario_id', '=', self.scenario.id)]), 1)
 
     def test_admin_observation_cannot_accept_an_order_or_create_remittance(self):
         payment = dict(namespace=self.scenario.namespace, payment_ref='PAY-1', bill_ref='1',
@@ -107,7 +107,7 @@ class TestSupplierOdoo(TransactionCase):
         self.scenario._record_payment(payment)
         self.assertEqual(self.scenario._snapshot()['remittance_count'], 0)
         with self.assertRaises(AccessError):
-            self.env['brenner.remittance'].create({'scenario_id': self.scenario.id,
+            self.env['portauth.supplier.remittance'].create({'scenario_id': self.scenario.id,
                 'order_id': self.order.id, 'payment_ref': 'PAY-1', 'bill_ref': '1', 'amount': 5245,
                 'currency_id': self.order.currency_id.id, 'journal_code': 'BNK1'})
         with self.assertRaises(AccessError):
@@ -130,11 +130,11 @@ class TestSupplierOdoo(TransactionCase):
         status, result = self.accept()
         self.assertEqual((status, result['constraint']), (403, 'credential_revoked'))
         self.assertEqual(self.order.state, 'sale')
-        self.assertEqual(self.env['brenner.receipt'].search_count([('scenario_id', '=', self.scenario.id)]), 1)
+        self.assertEqual(self.env['portauth.supplier.receipt'].search_count([('scenario_id', '=', self.scenario.id)]), 1)
 
     def test_context_defaults_cannot_create_managed_orders_or_lines(self):
         with self.assertRaises(AccessError):
-            self.env['sale.order'].with_context(default_brenner_scenario_id=self.scenario.id).create({
+            self.env['sale.order'].with_context(default_portauth_supplier_scenario_id=self.scenario.id).create({
                 'partner_id': self.order.partner_id.id})
         with self.assertRaises(AccessError):
             self.env['sale.order.line'].with_context(default_order_id=self.order.id).create({
@@ -160,7 +160,7 @@ class TestSupplierOdoo(TransactionCase):
         status, result = self.receiver.handle('/order/check', self.body, self.chain, 'preview-key')
         self.assertEqual((status, result['outcome']), (200, 'checked'))
         self.assertEqual(self.order.state, 'draft')
-        self.assertFalse(self.env['brenner.receipt'].search([('scenario_id', '=', self.scenario.id)]))
+        self.assertFalse(self.env['portauth.supplier.receipt'].search([('scenario_id', '=', self.scenario.id)]))
         self.verifier.return_value = AuthorizationResult(False, 'revoked-audit', error='credential_revoked')
         self.assertEqual(self.accept()[0], 403)
         self.assertEqual(self.order.state, 'draft')

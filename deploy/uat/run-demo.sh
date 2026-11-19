@@ -5,6 +5,8 @@ set -a
 source .portauth/integration.env
 source .portauth/agent-runtime.env
 test -f .portauth/agents/client.env
+export PORTAUTH_AGENT_ODOO_URL=http://odoo:8069
+export PORTAUTH_AGENT_BRENNER_URL=http://brenner-odoo:8069
 docker compose -f deploy/uat/docker-compose.agents.yml up -d --build --wait --wait-timeout 300
 source .portauth/agents/client.env
 set +a

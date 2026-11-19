@@ -12,8 +12,9 @@ registered before use. Both engines verify every link and fail closed on
 revocation lookup failures. See the [completion review](../docs/cross-company-completion-review.md)
 for local evidence and hosted CI limitations.
 
-The runner sends protected writes directly to Odoo JSON-2 and Brenner's
-`/order/accept` and `/remittance`. WBS cards do not define seed, state-read,
+The runner sends protected writes to the two independent Odoo deployments:
+Caldwell through JSON-2 and the supplier through `/order/accept` and
+`/remittance` routes in the same shared addon. WBS cards do not define seed, state-read,
 export, or vendor payload schemas; [INTEGRATION.md](INTEGRATION.md) specifies
 the narrow bridge that maps those completed-WBS interfaces. Without it,
 preflight exits with code 2 before creating company records.

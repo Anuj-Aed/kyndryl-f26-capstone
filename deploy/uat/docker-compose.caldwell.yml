@@ -1,5 +1,9 @@
 services:
   odoo:
+    image: portauth-odoo:uat
+    build:
+      context: .
+      dockerfile: docker/odoo/Dockerfile
     env_file:
       - .portauth/agent-runtime.env
     extra_hosts:

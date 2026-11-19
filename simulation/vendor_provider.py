@@ -16,7 +16,7 @@ CAPABILITIES = ['isolated_seed', 'multi_audience_root', 'supplier_receiver', 'na
 
 
 def _call(path, body=None, *, service='receiver', admin=True):
-    names = {'receiver': ('PORTAUTH_BRENNER_URL', 'http://127.0.0.1:3300'),
+    names = {'receiver': ('PORTAUTH_BRENNER_URL', 'http://127.0.0.1:8070'),
              'engine': ('PORTAUTH_BRENNER_ENGINE_URL', 'http://127.0.0.1:3400'),
              'issuer': ('PORTAUTH_ISSUER_URL', 'http://127.0.0.1:3100')}
     variable, default = names[service]
@@ -87,7 +87,7 @@ def register_chain(chain):
 
 
 def vendor_request(action, binding, proposal, chain):
-    from brenner.integration import vendor_request as request_body
+    from portauth_chain.values import supplier_request
     if action not in {'accept', 'remit'}:
         raise IntegrationError('Unknown vendor action')
     actual = dict(binding)
@@ -100,7 +100,7 @@ def vendor_request(action, binding, proposal, chain):
         payment = {k: observed[k] for k in ('payment_ref', 'bill_ref', 'amount', 'currency', 'journal_code')}
         _call('/admin/payment', {'namespace': binding['namespace'], **payment})
         actual.update(brenner_payment_ref=payment['payment_ref'], brenner_bill_ref=payment['bill_ref'])
-    return request_body(action, actual, proposal, chain)
+    return supplier_request(action, actual)
 
 
 def resolve_action(action, binding, key, http_status, body):

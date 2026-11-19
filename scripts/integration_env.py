@@ -23,14 +23,14 @@ ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = "simulation.wbs_bridge"
 KNOWN_PROVIDERS = {"finance": "simulation.finance_provider", "evidence": "simulation.evidence_provider", "vendor": "simulation.vendor_provider"}
 PROVIDER_OWNERS = {"finance": "Person 2", "evidence": "Person 3", "vendor": "Person 4"}
-BRENNER_SERVICES = ("brenner", "brenner-engine", "brenner-db", "brenner-jwks")
+BRENNER_SERVICES = ("brenner-engine", "brenner-db", "brenner-jwks")
 DEFAULT_OUTPUT = Path(".portauth") / "integration.env"
 AGENTS_FILE = Path(".portauth") / "odoo-agents.json"
 # Compose publishes ports on 127.0.0.1 only. "localhost" tries ::1 first, which
 # Windows retries for ~2 s per connection before falling back to IPv4.
 DEFAULTS = {
     "PORTAUTH_ODOO_URL": "http://127.0.0.1:8069",
-    "PORTAUTH_BRENNER_URL": "http://127.0.0.1:3300",
+    "PORTAUTH_BRENNER_URL": "http://127.0.0.1:8070",
     "PORTAUTH_ODOO_DATABASE": "portauth_test",
     "PORTAUTH_ENGINE_URL": "http://127.0.0.1:3200",
     "PORTAUTH_BRENNER_ENGINE_URL": "http://127.0.0.1:3400",
@@ -126,8 +126,8 @@ def check_dependencies(root: Path = ROOT, environ: Mapping[str, str] = os.enviro
             missing.append(problem)
     if problem := _check_compose(root):
         missing.append(problem)
-    if not (root / "brenner" / "setup.py").is_file():
-        missing.append(MissingDependency("Person 4", "brenner/setup.py is missing"))
+    if not (root / "docker-compose.brenner-odoo.yml").is_file():
+        missing.append(MissingDependency("Person 4", "supplier Odoo Compose file is missing"))
     return missing
 
 

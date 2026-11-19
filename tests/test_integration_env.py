@@ -21,7 +21,7 @@ FINANCE = "simulation.finance_provider"
 EVIDENCE = "fake_evidence_provider"
 VENDOR = "fake_vendor_provider"
 COMPOSE = "services:\n" + "".join(f"  {name}:\n    image: x\n" for name in (
-    "odoo", "brenner-db", "brenner-jwks", "brenner-engine", "brenner"))
+    "odoo", "brenner-db", "brenner-jwks", "brenner-engine"))
 SETUP_KEY = "finance-setup-key-123"
 
 
@@ -45,9 +45,9 @@ class IntegrationEnvTests(unittest.TestCase):
     def populate(self, *, agents=True, compose=COMPOSE):
         (self.root / "scripts").mkdir(exist_ok=True)
         (self.root / "scripts" / "seed_canonical.sh").write_text("#!/bin/sh\n")
-        (self.root / "brenner").mkdir(exist_ok=True)
-        (self.root / "brenner" / "setup.py").write_text("")
+        (self.root / "scripts" / "configure_company_trust.py").write_text("")
         (self.root / "docker-compose.yml").write_text(compose)
+        (self.root / "docker-compose.brenner-odoo.yml").write_text("services:\n  brenner-odoo:\n    image: x\n")
         if agents:
             (self.root / ".portauth").mkdir(exist_ok=True)
             (self.root / ".portauth" / "odoo-agents.json").write_text(json.dumps({"setup_key": SETUP_KEY}))
@@ -138,12 +138,12 @@ class IntegrationEnvTests(unittest.TestCase):
 
     def test_missing_compose_services_and_setup_are_person_4(self):
         self.populate(compose="services:\n  brenner-db:\n    image: x\n")
-        (self.root / "brenner" / "setup.py").unlink()
+        (self.root / "docker-compose.brenner-odoo.yml").unlink()
         self.install_fakes()
         missing = check_dependencies(self.root, self.environment())
         self.assertEqual({m.owner for m in missing}, {"Person 4"})
         details = " ".join(m.detail for m in missing)
-        for name in ("brenner-engine", "brenner-jwks", "setup.py"):
+        for name in ("brenner-engine", "brenner-jwks", "supplier Odoo"):
             self.assertIn(name, details)
 
     def test_complete_configuration_is_written_owner_only(self):
@@ -158,7 +158,7 @@ class IntegrationEnvTests(unittest.TestCase):
         self.assertIn(f"export PORTAUTH_SIMULATION_EVIDENCE_PROVIDER='{EVIDENCE}'", text)
         self.assertIn(f"export PORTAUTH_SIMULATION_VENDOR_PROVIDER='{VENDOR}'", text)
         self.assertIn("export PORTAUTH_ODOO_URL='http://127.0.0.1:8069'", text)
-        self.assertIn("export PORTAUTH_BRENNER_URL='http://127.0.0.1:3300'", text)
+        self.assertIn("export PORTAUTH_BRENNER_URL='http://127.0.0.1:8070'", text)
         self.assertIn("export PORTAUTH_ODOO_DATABASE='portauth_test'", text)
         self.assertIn("export PORTAUTH_ENGINE_URL='http://127.0.0.1:3200'", text)
         self.assertIn("export PORTAUTH_BRENNER_ENGINE_URL='http://127.0.0.1:3400'", text)

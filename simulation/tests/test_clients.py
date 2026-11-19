@@ -138,7 +138,7 @@ class ClientTests(unittest.TestCase):
         self.responses = [{"accepted": True}]
         self.client.perform("accept", self.binding, self.proposal, self.chain, "key")
         request = self.requests[0]
-        self.assertEqual(request.full_url, "http://127.0.0.1:3300/order/accept")
+        self.assertEqual(request.full_url, "http://127.0.0.1:8070/order/accept")
         self.assertEqual(json.loads(request.data)["proposal"], self.proposal)
         self.assertIsNone(request.get_header("Authorization"))
 

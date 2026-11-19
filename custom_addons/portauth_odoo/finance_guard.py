@@ -61,11 +61,14 @@ def with_trusted_context(records):
 
 
 def execute(env, *, operation: str, resource: str, fingerprint_data: dict, action: Callable[[], Any]) -> Any:
-    """Route through the shared gate/replay helper once it exists, else run the action directly."""
-    helper = getattr(guard, "execute_authorized", None)
-    if callable(helper):
-        return helper(env, operation=operation, resource=resource, fingerprint_data=fingerprint_data, action=action)
-    guard.reject(operation, "idempotency_dependency_missing", headers=ingress.current())
+    """Route a financial mutation through the required shared gate/replay helper."""
+    return guard.execute_authorized(
+        env,
+        operation=operation,
+        resource=resource,
+        fingerprint_data=fingerprint_data,
+        action=action,
+    )
 
 
 def refuse_unguarded(records, operation: str) -> None:

@@ -5,10 +5,11 @@ services:
       dockerfile: docker/agents/Dockerfile
     env_file: ../../.portauth/agents/coordinator.env
     environment:
-      PORTAUTH_ODOO_URL: ${PORTAUTH_AGENT_ODOO_URL:-http://host.docker.internal:8069}
-      PORTAUTH_BRENNER_URL: ${PORTAUTH_AGENT_BRENNER_URL:-http://host.docker.internal:8070}
+      PORTAUTH_ODOO_URL: ${PORTAUTH_AGENT_ODOO_URL:-http://odoo:8069}
+      PORTAUTH_BRENNER_URL: ${PORTAUTH_AGENT_BRENNER_URL:-http://brenner-odoo:8069}
       PORTAUTH_ODOO_DATABASE: ${PORTAUTH_ODOO_DATABASE:-portauth_test}
     extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [default, odoo-stack]
     command: ["python3", "-m", "agents.delegation_service", "--role", "coordinator", "--bind", "0.0.0.0", "--port", "8771"]
     ports: ["127.0.0.1:8771:8771"]
     restart: unless-stopped
@@ -24,10 +25,11 @@ services:
       dockerfile: docker/agents/Dockerfile
     env_file: ../../.portauth/agents/procurement.env
     environment:
-      PORTAUTH_ODOO_URL: ${PORTAUTH_AGENT_ODOO_URL:-http://host.docker.internal:8069}
-      PORTAUTH_BRENNER_URL: ${PORTAUTH_AGENT_BRENNER_URL:-http://host.docker.internal:8070}
+      PORTAUTH_ODOO_URL: ${PORTAUTH_AGENT_ODOO_URL:-http://odoo:8069}
+      PORTAUTH_BRENNER_URL: ${PORTAUTH_AGENT_BRENNER_URL:-http://brenner-odoo:8069}
       PORTAUTH_ODOO_DATABASE: ${PORTAUTH_ODOO_DATABASE:-portauth_test}
     extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [default, odoo-stack]
     command: ["python3", "-m", "agents.delegation_service", "--role", "procurement", "--bind", "0.0.0.0", "--port", "8772"]
     ports: ["127.0.0.1:8772:8772"]
     restart: unless-stopped
@@ -43,10 +45,11 @@ services:
       dockerfile: docker/agents/Dockerfile
     env_file: ../../.portauth/agents/ap.env
     environment:
-      PORTAUTH_ODOO_URL: ${PORTAUTH_AGENT_ODOO_URL:-http://host.docker.internal:8069}
-      PORTAUTH_BRENNER_URL: ${PORTAUTH_AGENT_BRENNER_URL:-http://host.docker.internal:8070}
+      PORTAUTH_ODOO_URL: ${PORTAUTH_AGENT_ODOO_URL:-http://odoo:8069}
+      PORTAUTH_BRENNER_URL: ${PORTAUTH_AGENT_BRENNER_URL:-http://brenner-odoo:8069}
       PORTAUTH_ODOO_DATABASE: ${PORTAUTH_ODOO_DATABASE:-portauth_test}
     extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [default, odoo-stack]
     command: ["python3", "-m", "agents.delegation_service", "--role", "ap", "--bind", "0.0.0.0", "--port", "8773"]
     ports: ["127.0.0.1:8773:8773"]
     restart: unless-stopped
@@ -62,10 +65,11 @@ services:
       dockerfile: docker/agents/Dockerfile
     env_file: ../../.portauth/agents/payments.env
     environment:
-      PORTAUTH_ODOO_URL: ${PORTAUTH_AGENT_ODOO_URL:-http://host.docker.internal:8069}
-      PORTAUTH_BRENNER_URL: ${PORTAUTH_AGENT_BRENNER_URL:-http://host.docker.internal:8070}
+      PORTAUTH_ODOO_URL: ${PORTAUTH_AGENT_ODOO_URL:-http://odoo:8069}
+      PORTAUTH_BRENNER_URL: ${PORTAUTH_AGENT_BRENNER_URL:-http://brenner-odoo:8069}
       PORTAUTH_ODOO_DATABASE: ${PORTAUTH_ODOO_DATABASE:-portauth_test}
     extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [default, odoo-stack]
     command: ["python3", "-m", "agents.delegation_service", "--role", "payments", "--bind", "0.0.0.0", "--port", "8774"]
     ports: ["127.0.0.1:8774:8774"]
     restart: unless-stopped
@@ -74,3 +78,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+networks:
+  odoo-stack:
+    external: true
+    name: kyndryl-f26-capstone_default

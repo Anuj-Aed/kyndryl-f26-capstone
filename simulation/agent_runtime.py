@@ -17,7 +17,7 @@ from jwt import PyJWTError
 
 from simulation.clients import LiveBackend
 from simulation.events import Events
-from simulation.validate import DEFAULT_DATA, Dataset
+from simulation.validate import Dataset
 from portauth_chain.tokens import decode_unverified
 
 DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / ".portauth" / "agent-runs"
@@ -138,7 +138,9 @@ def create_server(manager, *, bind="127.0.0.1", port=8765, api_key=None):
 
         def do_GET(self):
             route = self.path.split("?", 1)[0]
-            if route == "/":
+            if route == "/health":
+                self.send_json(200, {"status": "ok"})
+            elif route == "/":
                 body = Path(__file__).with_name("dashboard.html").read_bytes()
                 self.send_bytes(200, body, "text/html; charset=utf-8")
             elif route == "/events":

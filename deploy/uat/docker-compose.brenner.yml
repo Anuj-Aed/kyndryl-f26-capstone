@@ -1,8 +1,25 @@
+# Lightsail overlay: retain the existing supplier database and named volumes,
+# while deploying the same image and addon used by Caldwell.
 services:
   brenner-odoo:
+    image: portauth-odoo:uat
+    build:
+      context: .
+      dockerfile: docker/odoo/Dockerfile
     command:
       - odoo
       - --database=brenner_trial
       - --db-filter=^brenner_trial$
       - --no-database-list
       - --proxy-mode
+    volumes:
+      - ./custom_addons:/mnt/extra-addons:ro
+      - ./portauth_chain:/opt/capstone/portauth_chain:ro
+      - ./.portauth/brenner/jwks:/srv/jwks:ro
+      - brenner-odoo-web-data:/var/lib/odoo
+
+volumes:
+  brenner-odoo-db-data:
+    name: kyndryl-brenner-odoo-trial_brenner-odoo-db-data
+  brenner-odoo-web-data:
+    name: kyndryl-brenner-odoo-trial_brenner-odoo-web-data

@@ -8,8 +8,8 @@
 </style>
 <div class="eyebrow">PORTAUTH · UAT REPLENISHMENT RUN</div>
 <h1>Keyboard replenishment</h1>
-<p id="intro">Caldwell’s purchasing agent works toward the goal on its issued credential. A scripted Brenner supplier update provides the scenario; the agent evaluates it and proceeds automatically when both companies permit the action.</p>
-<div class="companies"><div class="company"><b>Caldwell Business Services</b><span id="buyer-flow">Agent follows its issued goal → Checks the supplier update → Acts within its credential</span></div><div class="company"><b>Brenner Office Supply</b><span id="supplier-flow">Scripted supplier update → Brenner checks the proposed order → Confirms an allowed order</span></div></div>
+<p id="intro">Caldwell’s purchasing agent works toward the goal on its issued credential. A scripted Brenner supplier update provides the scenario; the agent evaluates it and proceeds automatically when both companies permit the action. Both companies run the same Odoo application and PortAuth addon, with separate records and authorization configuration.</p>
+<div class="companies"><div class="company"><b>Caldwell Business Services · Odoo</b><span id="buyer-flow">Agent follows its issued goal → Checks the supplier update → Acts within its credential</span></div><div class="company"><b>Brenner Office Supply · Odoo</b><span id="supplier-flow">Scripted supplier update → Brenner checks the proposed order → Confirms an allowed order</span></div></div>
 <section id="step-panel" class="step-panel" hidden aria-label="Step-by-step demo controls">
   <div class="step-heading"><div><div class="eyebrow">STEP-BY-STEP DEMO</div><h2 id="step-title">Preparing the first step…</h2></div><div class="step-actions"><button id="step-next" disabled>Run next step</button></div></div>
   <p id="step-message" aria-live="polite"></p><div id="step-meta"></div>
@@ -32,7 +32,7 @@ function showControl(state){
   if(control&&Number.isInteger(control.revision)&&Number.isInteger(state.revision)&&state.revision<control.revision)return;
   control=state;
   if(state.workflow==='offer_driven'){
-    document.querySelector('#intro').textContent='The buyer agent receives Brenner’s scripted UAT offer and pursues the replenishment goal using its issued grant. Both companies check each protected action, and permitted actions proceed automatically.';
+    document.querySelector('#intro').textContent='The buyer agent receives Brenner’s scripted UAT offer and pursues the replenishment goal using its issued grant. Both companies run the same Odoo application and PortAuth addon; each checks actions against its own records and authorization configuration.';
     document.querySelector('#buyer-flow').textContent='Agent follows its issued goal → Checks the supplier update → Caldwell checks permission';
     document.querySelector('#supplier-flow').textContent='Brenner offers replacement keyboards → Independently checks acceptance → Confirms matching order';
   }

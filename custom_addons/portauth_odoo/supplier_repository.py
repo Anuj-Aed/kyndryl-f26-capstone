@@ -1,8 +1,8 @@
-"""Odoo persistence for the existing independently verified Brenner receiver."""
+"""Odoo persistence for an independently verified supplier receiver."""
 from contextlib import contextmanager
 import json
 from odoo.exceptions import AccessError
-from .security_scope import internal_scope
+from .supplier_scope import internal_scope
 
 
 class OdooStore:
@@ -17,9 +17,9 @@ class OdooStore:
             yield self.env.cr
 
     def _scenario(self, namespace):
-        scenario = self.env['brenner.scenario'].search([('namespace', '=', namespace)], limit=1)
+        scenario = self.env['portauth.supplier.scenario'].search([('namespace', '=', namespace)], limit=1)
         if scenario:
-            self.env.cr.execute('SELECT id FROM brenner_scenario WHERE id = %s FOR UPDATE', [scenario.id])
+            self.env.cr.execute('SELECT id FROM portauth_supplier_scenario WHERE id = %s FOR UPDATE', [scenario.id])
             scenario.invalidate_recordset()
             scenario.order_id.invalidate_recordset()
         return scenario
@@ -45,17 +45,17 @@ class OdooStore:
 
     def receipt(self, db, namespace, key):
         scenario = self._scenario(namespace)
-        receipt = self.env['brenner.receipt'].search([('scenario_id', '=', scenario.id), ('key', '=', key)], limit=1)
+        receipt = self.env['portauth.supplier.receipt'].search([('scenario_id', '=', scenario.id), ('key', '=', key)], limit=1)
         return {'fingerprint': receipt.fingerprint, 'response': json.dumps(receipt.response_json)} if receipt else None
 
     def record_attempt(self, db, namespace, key, result, audit_id, action):
         # Unknown/malformed namespaces may still have durable refusal evidence.
-        self.env['brenner.attempt'].create({'namespace': namespace, 'key': key, 'action': action,
+        self.env['portauth.supplier.attempt'].create({'namespace': namespace, 'key': key, 'action': action,
                                           'response_json': result, 'engine_audit_id': audit_id or False})
 
     def save_receipt(self, db, namespace, key, fingerprint, result):
         scenario = self._scenario(namespace)
-        self.env['brenner.receipt'].create({'scenario_id': scenario.id, 'key': key,
+        self.env['portauth.supplier.receipt'].create({'scenario_id': scenario.id, 'key': key,
                                           'fingerprint': fingerprint, 'response_json': result})
 
     def mutate(self, capability, namespace, action, body, *, db=None):
@@ -67,7 +67,7 @@ class OdooStore:
                 scenario.order_id.action_confirm()
             elif action == 'remit':
                 payment = scenario.payment_json
-                self.env['brenner.remittance'].create({
+                self.env['portauth.supplier.remittance'].create({
                     'scenario_id': scenario.id, 'order_id': scenario.order_id.id,
                     'payment_ref': payment['payment_ref'], 'bill_ref': payment['bill_ref'],
                     'amount': float(payment['amount']), 'currency_id': scenario.order_id.currency_id.id,

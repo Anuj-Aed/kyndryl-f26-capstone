@@ -81,6 +81,117 @@ def delegate_chain(role, chain, *, bill_id=None, expired_fixture=False, environ=
     return list(wallet.chain)
 
 
+def _decode_leaf(chain):
+    if not isinstance(chain, list) or not chain:
+        raise ValueError("credential chain is missing")
+    return decode_unverified(chain[-1]).get("sub")
+
+
+class ActionExecutor:
+    def __init__(self, role, *, odoo_url, odoo_database, odoo_key, brenner_url):
+        self.role = role
+        self.odoo_url = odoo_url
+        self.odoo_database = odoo_database
+        self.odoo_key = odoo_key
+        self.brenner_url = brenner_url
+        self.wizard_lock = threading.Lock()
+        self.wizards = {}
+        self.wizard_inputs = {}
+
+    def rpc(self, model, method, body, chain, key):
+        return http_json(
+            f"{self.odoo_url}/json/2/{model}/{method}", body,
+            {"Authorization": "Bearer " + self.odoo_key, "X-Odoo-Database": self.odoo_database,
+             "X-PortAuth-Chain": encode_chain(chain), "Idempotency-Key": key},
+        )
+
+    def execute(self, body, *, preview=False):
+        checkpoint = body.get("checkpoint")
+        action = "pay" if checkpoint == "pay_repeat" else checkpoint
+        expected_role = ACTION_ROLES.get(checkpoint)
+        if preview and checkpoint == "amend" and self.role == "coordinator":
+            expected_role = "coordinator"
+        if expected_role != self.role:
+            raise ValueError("action does not belong to this role")
+        binding, proposal, chain, key = (body.get(name) for name in ("binding", "proposal", "chain", "key"))
+        if (not isinstance(binding, dict) or not isinstance(proposal, dict)
+                or not isinstance(chain, list) or not isinstance(key, str) or not key):
+            raise ValueError("action request is malformed")
+        if _decode_leaf(chain) != AGENTS[self.role]:
+            raise ValueError("credential leaf does not belong to service role")
+        if action == "amend":
+            method = "check_offer" if preview else "write"
+            payload = {"ids": [binding["line_id"]], "vals": {
+                "product_id": binding["substitute_product_id"], "price_unit": float(proposal["unit_price"])}}
+            return self.rpc("purchase.order.line", method, payload, chain, key)
+        if action == "post":
+            method = "check_portauth_post" if preview else "action_post"
+            return self.rpc("account.move", method, {"ids": [binding["bill_id"]]}, chain, key)
+        if action == "pay":
+            return self._payment(binding, proposal, chain, key, preview=preview)
+        if action in {"accept", "remit"}:
+            return self._vendor(action, body, chain, key, preview=preview)
+        raise ValueError("action is not available")
+
+    def _payment(self, binding, proposal, chain, key, *, preview):
+        journal_id = binding["journal_ids"][proposal["journal_code"]]
+        inputs = (binding["bill_id"], journal_id, str(proposal["total"]), tuple(chain))
+        with self.wizard_lock:
+            if key in self.wizard_inputs and self.wizard_inputs[key] != inputs:
+                raise ValueError("repeated payment changed protected inputs")
+            wizard_id = self.wizards.get(key)
+            if wizard_id is None:
+                status, created = self.rpc("account.payment.register", "create", {
+                    "vals_list": [{"journal_id": journal_id, "amount": float(proposal["total"])}],
+                    "context": {"active_model": "account.move", "active_ids": [binding["bill_id"]],
+                                "active_id": binding["bill_id"]}}, chain, key + ":wizard")
+                if status != 200 or not isinstance(created, list) or len(created) != 1 or type(created[0]) is not int:
+                    raise ValueError("payment wizard could not be created")
+                wizard_id = created[0]
+                self.wizards[key], self.wizard_inputs[key] = wizard_id, inputs
+        method = "check_portauth_payment" if preview else "action_create_payments"
+        return self.rpc("account.payment.register", method, {
+            "ids": [wizard_id], "context": {"active_model": "account.move",
+                                            "active_ids": [binding["bill_id"]]}}, chain, key)
+
+    def _vendor(self, action, body, chain, key, *, preview):
+        vendor_request = body.get("vendor_request")
+        if not isinstance(vendor_request, dict):
+            raise ValueError("vendor request is missing")
+        path = "/order/check" if preview else "/order/accept" if action == "accept" else "/remittance"
+        return http_json(self.brenner_url + path, vendor_request,
+                         {"X-PortAuth-Chain": encode_chain(chain), "Idempotency-Key": key})
+
+
+def _read_json(handler):
+    if (len(handler.headers.get_all("Content-Length", [])) != 1
+            or handler.headers.get("Transfer-Encoding")
+            or handler.headers.get("Content-Type", "").split(";", 1)[0] != "application/json"):
+        raise ValueError
+    size = int(handler.headers["Content-Length"])
+    if not 1 <= size <= 512_000:
+        raise ValueError
+    body = json.loads(handler.rfile.read(size))
+    if not isinstance(body, dict):
+        raise ValueError
+    return body
+
+
+def _dispatch(role, service_env, executor, path, body):
+    if path == "/delegate":
+        if set(body) - {"chain", "bill_id", "expired_fixture"} or "chain" not in body:
+            raise ValueError
+        return {"chain": delegate_chain(
+            role, body["chain"], bill_id=body.get("bill_id"),
+            expired_fixture=body.get("expired_fixture") is True, environ=service_env)}
+    if path == "/fixture/expire":
+        if set(body) != {"chain"}:
+            raise ValueError
+        return {"chain": expire_payment_fixture(role, body["chain"], environ=service_env)}
+    status, response = executor.execute(body, preview=path == "/check")
+    return {"status": status, "body": response}
+
+
 def create_server(role, *, bind="127.0.0.1", port=0, api_token=None, environ=None):
     if role not in ROLES:
         raise ValueError("service role is unknown")
@@ -96,72 +207,10 @@ def create_server(role, *, bind="127.0.0.1", port=0, api_token=None, environ=Non
         raise ValueError("PORTAUTH_AGENT_ODOO_KEY is required")
     odoo_url = service_env.get("PORTAUTH_ODOO_URL", "http://127.0.0.1:8069").rstrip("/")
     odoo_database = service_env.get("PORTAUTH_ODOO_DATABASE", "portauth_test")
-    brenner_url = service_env.get("PORTAUTH_BRENNER_URL", "http://127.0.0.1:3300").rstrip("/")
-    wizard_lock, wizards, wizard_inputs = threading.Lock(), {}, {}
-
-    def rpc(model, method, body, chain, key):
-        return http_json(
-            f"{odoo_url}/json/2/{model}/{method}", body,
-            {"Authorization": "Bearer " + odoo_key, "X-Odoo-Database": odoo_database,
-             "X-PortAuth-Chain": encode_chain(chain), "Idempotency-Key": key},
-        )
-
-    def execute_action(body, *, preview=False):
-        checkpoint = body.get("checkpoint")
-        action = "pay" if checkpoint == "pay_repeat" else checkpoint
-        expected_role = ACTION_ROLES.get(checkpoint)
-        if preview and checkpoint == "amend" and role == "coordinator":
-            expected_role = "coordinator"
-        if expected_role != role:
-            raise ValueError("action does not belong to this role")
-        binding, proposal, chain, key = (body.get(name) for name in ("binding", "proposal", "chain", "key"))
-        if (not isinstance(binding, dict) or not isinstance(proposal, dict)
-                or not isinstance(chain, list) or not isinstance(key, str) or not key):
-            raise ValueError("action request is malformed")
-        if decode_leaf(chain) != AGENTS[role]:
-            raise ValueError("credential leaf does not belong to service role")
-        if action == "amend":
-            method = "check_offer" if preview else "write"
-            payload = {"ids": [binding["line_id"]], "vals": {
-                "product_id": binding["substitute_product_id"], "price_unit": float(proposal["unit_price"])}}
-            return rpc("purchase.order.line", method, payload, chain, key)
-        if action == "post":
-            method = "check_portauth_post" if preview else "action_post"
-            return rpc("account.move", method, {"ids": [binding["bill_id"]]}, chain, key)
-        if action == "pay":
-            journal_id = binding["journal_ids"][proposal["journal_code"]]
-            inputs = (binding["bill_id"], journal_id, str(proposal["total"]), tuple(chain))
-            with wizard_lock:
-                if key in wizard_inputs and wizard_inputs[key] != inputs:
-                    raise ValueError("repeated payment changed protected inputs")
-                wizard_id = wizards.get(key)
-                if wizard_id is None:
-                    status, created = rpc("account.payment.register", "create", {
-                        "vals_list": [{"journal_id": journal_id, "amount": float(proposal["total"])}],
-                        "context": {"active_model": "account.move", "active_ids": [binding["bill_id"]],
-                                    "active_id": binding["bill_id"]}}, chain, key + ":wizard")
-                    if status != 200 or not isinstance(created, list) or len(created) != 1 or type(created[0]) is not int:
-                        raise ValueError("payment wizard could not be created")
-                    wizard_id = created[0]
-                    wizards[key], wizard_inputs[key] = wizard_id, inputs
-            method = "check_portauth_payment" if preview else "action_create_payments"
-            return rpc("account.payment.register", method, {
-                "ids": [wizard_id], "context": {"active_model": "account.move",
-                                                "active_ids": [binding["bill_id"]]}}, chain, key)
-        if action in {"accept", "remit"} or (preview and action == "accept"):
-            vendor_request = body.get("vendor_request")
-            if not isinstance(vendor_request, dict):
-                raise ValueError("vendor request is missing")
-            path = "/order/check" if preview else "/order/accept" if action == "accept" else "/remittance"
-            return http_json(brenner_url + path, vendor_request,
-                             {"X-PortAuth-Chain": encode_chain(chain), "Idempotency-Key": key})
-        raise ValueError("action is not available")
-
-    def decode_leaf(chain):
-        from portauth_chain.tokens import decode_unverified
-        if not isinstance(chain, list) or not chain:
-            raise ValueError("credential chain is missing")
-        return decode_unverified(chain[-1]).get("sub")
+    brenner_url = service_env.get("PORTAUTH_BRENNER_URL", "http://127.0.0.1:8070").rstrip("/")
+    executor = ActionExecutor(
+        role, odoo_url=odoo_url, odoo_database=odoo_database,
+        odoo_key=odoo_key, brenner_url=brenner_url)
 
     class Handler(BaseHTTPRequestHandler):
         def reply(self, status, value):
@@ -187,29 +236,7 @@ def create_server(role, *, bind="127.0.0.1", port=0, api_token=None, environ=Non
                 self.reply(403, {"error": "unauthorized"})
                 return
             try:
-                if (len(self.headers.get_all("Content-Length", [])) != 1
-                        or self.headers.get("Transfer-Encoding")
-                        or self.headers.get("Content-Type", "").split(";", 1)[0] != "application/json"):
-                    raise ValueError
-                size = int(self.headers["Content-Length"])
-                if not 1 <= size <= 512_000:
-                    raise ValueError
-                body = json.loads(self.rfile.read(size))
-                if not isinstance(body, dict):
-                    raise ValueError
-                if self.path == "/delegate":
-                    if set(body) - {"chain", "bill_id", "expired_fixture"} or "chain" not in body:
-                        raise ValueError
-                    result = {"chain": delegate_chain(
-                        role, body["chain"], bill_id=body.get("bill_id"),
-                        expired_fixture=body.get("expired_fixture") is True, environ=service_env)}
-                elif self.path == "/fixture/expire":
-                    if set(body) != {"chain"}:
-                        raise ValueError
-                    result = {"chain": expire_payment_fixture(role, body["chain"], environ=service_env)}
-                else:
-                    status, response = execute_action(body, preview=self.path == "/check")
-                    result = {"status": status, "body": response}
+                result = _dispatch(role, service_env, executor, self.path, _read_json(self))
             except Exception:
                 # Wallet/profile errors can contain task details. Keep the wire
                 # error stable and leave diagnosis in private service logs.

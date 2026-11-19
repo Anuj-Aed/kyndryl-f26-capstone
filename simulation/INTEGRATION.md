@@ -160,15 +160,16 @@ One record per logical action:
 
 Preserve chain, issuers, permissions, verdict, failing constraint, every attempt,
 and final outcome in original native export fields alongside the normalized
-list. The artifact is private and may contain credential chains. Brenner does
-not need Odoo attempt rows; its independent audit record must be real.
+list. The artifact is private and may contain credential chains. Both company
+deployments persist native Odoo attempts and independent engine audit records.
 Repeated payment needs one decision ID/key and one actual payment.
 
 ## Configuration and acceptance
 
 `PORTAUTH_ODOO_URL` defaults to `http://127.0.0.1:8069`;
-`PORTAUTH_BRENNER_URL` defaults to `http://127.0.0.1:3300`. Override for the
-completed stack. Transport URLs and signed evaluator audience IDs are distinct.
+`PORTAUTH_BRENNER_URL` defaults to `http://127.0.0.1:8070`. Both endpoints run
+the shared Odoo image and addon with independent company state. Transport URLs
+and signed evaluator audience IDs are distinct.
 
 Once the bridge is wired, run `python3 -m simulation.tests.test_live_simulation`.
 Offline contracts do not certify an unwritten bridge or live WBS acceptance.

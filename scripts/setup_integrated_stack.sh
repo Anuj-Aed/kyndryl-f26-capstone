@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One command from a clean checkout to the combined Odoo + Brenner live stack.
-# Reuses the existing setup scripts and adds no services. Development credentials only.
+# One command from a clean checkout to two independent companies running the
+# same Odoo image and PortAuth addon. Development credentials only.
 set -euo pipefail
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repository_root}"
@@ -28,11 +28,13 @@ bash scripts/seed_canonical.sh
 chmod 755 .portauth/brenner/jwks
 docker compose --profile guard-demo --profile brenner up -d --build --wait --wait-timeout "$wait_timeout" \
   brenner-db brenner-jwks brenner-engine
-"$test_python" -m brenner.setup --source .portauth/jwks --register
+"$test_python" -m scripts.configure_company_trust --source .portauth/jwks --register
 docker compose --profile brenner restart brenner-engine
 docker compose --profile brenner up -d --wait --wait-timeout "$wait_timeout" brenner-engine
-docker compose --profile brenner up -d --build --wait --wait-timeout "$wait_timeout" brenner
-"$test_python" -m scripts.integration_env --write .portauth/integration.env
-PORTAUTH_AGENT_BRENNER_URL=http://host.docker.internal:3300 \
+export PORTAUTH_SHARED_NETWORK="${COMPOSE_PROJECT_NAME:-kyndryl-f26-capstone}_default"
+bash scripts/setup_brenner_odoo.sh
+PORTAUTH_BRENNER_URL=http://127.0.0.1:8070 \
+  "$test_python" -m scripts.integration_env --write .portauth/integration.env
+PORTAUTH_AGENT_BRENNER_URL=http://host.docker.internal:8070 \
   docker compose -f deploy/uat/docker-compose.agents.yml up -d --build --wait --wait-timeout "$wait_timeout"
 echo "Integrated stack ready. source .portauth/integration.env && source .portauth/agents/client.env, then python -m simulation.run --suite full"

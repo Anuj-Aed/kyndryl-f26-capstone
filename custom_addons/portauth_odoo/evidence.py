@@ -230,11 +230,6 @@ def record_preview(env, *, key: str, presenter_id: str, operation: str,
     return decision["name"]
 
 
-def record_denied_preview(env, **values) -> str:
-    """Backward-compatible alias for older callers."""
-    return record_preview(env, **values)
-
-
 def _finish(registry, decision_id: int, attempt_id: int, outcome: str, detail: str | None = None):
     def transaction(cr):
         result_json = None
