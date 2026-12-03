@@ -40,7 +40,10 @@ def main(argv=None):
     root = args.root.read_text().strip()
     key = load_private_jwk("coordinator")
     now = datetime.now(timezone.utc)
-    child = d1_claims(decode_unverified(root), now, product_id=scenario["substituteProductId"])
+    # The price-only checks start on the seeded original product. Bind their
+    # credential to that product; the substitution below uses a separate child
+    # credential bound to the selected substitute.
+    child = d1_claims(decode_unverified(root), now, product_id=scenario["originalProductId"])
     chain = [root, sign(child, key)]
     register_chain(chain)
 
@@ -91,7 +94,7 @@ def main(argv=None):
         with urlopen(req, timeout=5) as response:
             token = json.load(response)["credential"]
         variant = [token, sign(d1_claims(decode_unverified(token), now,
-                                       product_id=scenario["substituteProductId"]), key)]
+                                       product_id=scenario["originalProductId"]), key)]
         register_chain(variant)
         return variant
 
@@ -130,8 +133,12 @@ def main(argv=None):
     write(original, [root, ".".join(parts)], "tampered-signature", 403, "signature_invalid")
 
     # Exercise an actual product substitution, including the product's stored attributes.
+    substitute_chain = [root, sign(d1_claims(decode_unverified(root), now,
+                                             product_id=scenario["substituteProductId"]), key)]
+    register_chain(substitute_chain)
     status, _ = rpc("write", {"ids": [line_id], "vals": {
-        "product_id": scenario["substituteProductId"], "price_unit": original}}, chain, "product-substitution")
+        "product_id": scenario["substituteProductId"], "price_unit": original}},
+        substitute_chain, "product-substitution")
     assert status == 200, "Live product substitution failed"
     status, records = rpc("read", {"ids": [line_id], "fields": ["product_id"]})
     assert status == 200 and records[0]["product_id"][0] == scenario["substituteProductId"]
@@ -140,7 +147,7 @@ def main(argv=None):
     if args.exercise_outage:
         subprocess.run(["docker", "compose", "stop", "portauth-engine"], check=True)
         try:
-            write(original, chain, "verifier-outage", 403, "verifier_unavailable")
+            write(original, substitute_chain, "verifier-outage", 403, "verifier_unavailable")
         finally:
             subprocess.run(["docker", "compose", "up", "-d", "--no-build", "portauth-engine"], check=True)
         for _ in range(30):
@@ -149,7 +156,7 @@ def main(argv=None):
                     break
             except OSError:
                 time.sleep(0.5)
-        write(original, chain, "verifier-recovered")
+        write(original, substitute_chain, "verifier-recovered")
     status, _ = rpc("write", {"ids": [line_id], "vals": {
         "product_id": scenario.get("originalProductId", scenario["substituteProductId"]), "price_unit": original}},
         chain, "restore-scenario")
