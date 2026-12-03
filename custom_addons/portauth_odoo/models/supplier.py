@@ -6,8 +6,8 @@ import os
 
 from odoo import api, Command, fields, models
 from odoo.exceptions import AccessError, ValidationError
-from portauth_chain.values import identifier, money
-from portauth_chain.json_display import pretty_json
+from odoo.addons.portauth_odoo.portauth_chain.values import identifier, money
+from odoo.addons.portauth_odoo.portauth_chain.json_display import pretty_json
 from ..supplier_scope import internal_scope, require_scope
 
 SEED_FIELDS = {'namespace', 'po_ref', 'line_id', 'offer_id', 'original_price', 'unit_price',

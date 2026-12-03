@@ -178,7 +178,7 @@ def _constraint(result) -> str:
     # the attacker-supplied field name. Preserve the engine diagnostic.
     if result.error == "constraint_unknown":
         return result.error
-    from portauth_chain.denials import failing_constraint
+    from odoo.addons.portauth_odoo.portauth_chain.denials import failing_constraint
     name = failing_constraint(result)
     if name:
         return name[:200]

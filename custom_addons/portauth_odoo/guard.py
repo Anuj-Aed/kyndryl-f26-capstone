@@ -7,8 +7,8 @@ _execution = contextvars.ContextVar("portauth_execution", default=None)
 
 from odoo.exceptions import AccessError
 
-from portauth_chain.authorization import AuthorizationResult, authorize
-from portauth_chain.denials import denial_message
+from odoo.addons.portauth_odoo.portauth_chain.authorization import AuthorizationResult, authorize
+from odoo.addons.portauth_odoo.portauth_chain.denials import denial_message
 
 from . import evidence, ingress
 
@@ -86,7 +86,7 @@ def preview_authorization(env, operation, resource, context):
             env, key=headers.idempotency_key, presenter_id=presenter,
             operation=operation, resource=resource, context=context,
             chain=headers.chain, result=result)
-    from portauth_chain.denials import failing_constraint
+    from odoo.addons.portauth_odoo.portauth_chain.denials import failing_constraint
     reason = failing_constraint(result) or result.error or "authorization_denied"
     unavailable = reason in {"verifier_unavailable", "invalid_response", "tier1_revocation_unavailable"}
     if not result.decision_id:
@@ -108,7 +108,7 @@ def execute_authorized(env, *, operation, resource, fingerprint_data, action):
     presenter = env.user.sudo().portauth_agent_id
     if not presenter:
         reject(operation, "agent_identity_missing", headers=headers)
-    from portauth_chain.profiles import AGENTS
+    from odoo.addons.portauth_odoo.portauth_chain.profiles import AGENTS
     expected_presenter = {"vendor_bill:post": AGENTS["ap"], "vendor_payment:register": AGENTS["payments"]}.get(operation)
     if expected_presenter and presenter != expected_presenter:
         reject(operation, "stage_presenter_mismatch", headers=headers)

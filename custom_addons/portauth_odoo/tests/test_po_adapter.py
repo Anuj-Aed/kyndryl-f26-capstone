@@ -7,7 +7,7 @@ from odoo.exceptions import AccessError
 from odoo.addons.portauth_odoo import guard, ingress
 from odoo.addons.portauth_odoo.chain_header import decode_chain
 
-from portauth_chain.authorization import AuthorizationResult
+from odoo.addons.portauth_odoo.portauth_chain.authorization import AuthorizationResult
 
 from .common import IngressCase
 

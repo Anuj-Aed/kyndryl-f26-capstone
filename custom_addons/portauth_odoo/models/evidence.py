@@ -6,7 +6,7 @@ import odoo
 from odoo import api, fields, models
 from odoo.exceptions import AccessError
 
-from portauth_chain.json_display import pretty_json
+from odoo.addons.portauth_odoo.portauth_chain.json_display import pretty_json
 
 
 class PortAuthDecision(models.Model):
@@ -194,7 +194,7 @@ class PortAuthDecision(models.Model):
     @api.readonly
     def evidence_preflight(self):
         from .. import guard
-        from portauth_chain.profiles import BUYER_AUDIENCE
+        from odoo.addons.portauth_odoo.portauth_chain.profiles import BUYER_AUDIENCE
         if not self.env.is_admin():
             raise AccessError("Only administrators may inspect evidence capabilities.")
         module = self.env["ir.module.module"].search([("name", "=", "portauth_odoo")], limit=1)
@@ -207,7 +207,7 @@ class PortAuthDecision(models.Model):
     @api.readonly
     def scenario_evidence(self, namespace, queries=None):
         """Auditor-only reads bound to actual scenario resources and stage identities."""
-        from portauth_chain.profiles import AGENTS
+        from odoo.addons.portauth_odoo.portauth_chain.profiles import AGENTS
         if not self.env.is_admin():
             raise AccessError("Only administrators may export scenario evidence.")
         if not isinstance(namespace, str) or not namespace:

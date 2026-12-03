@@ -2,7 +2,7 @@ from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, tagged
 from odoo.addons.portauth_odoo import finance_seed
 
-from portauth_chain.profiles import AGENTS
+from odoo.addons.portauth_odoo.portauth_chain.profiles import AGENTS
 
 
 @tagged("post_install", "-at_install")

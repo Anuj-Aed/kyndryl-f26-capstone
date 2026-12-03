@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from odoo.tools import float_compare
 
-from portauth_chain.po_context import ProfileError, baseline_from_chain, bill_binding_from_chain, price_increase_pct
+from odoo.addons.portauth_odoo.portauth_chain.po_context import ProfileError, baseline_from_chain, bill_binding_from_chain, price_increase_pct
 
 from . import guard, ingress
 from .finance_seed import decimal_string

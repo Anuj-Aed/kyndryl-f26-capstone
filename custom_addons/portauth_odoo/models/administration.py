@@ -13,10 +13,10 @@ from urllib.parse import urlsplit
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
-from portauth_chain.credential_admin import (
+from odoo.addons.portauth_odoo.portauth_chain.credential_admin import (
     CredentialAdminError, introspect_credential, issue_credential, revoke_credential,
 )
-from portauth_chain.json_display import pretty_json
+from odoo.addons.portauth_odoo.portauth_chain.json_display import pretty_json
 
 PERMISSION = re.compile(r"^[A-Za-z0-9_]+:[A-Za-z0-9_]+$")
 

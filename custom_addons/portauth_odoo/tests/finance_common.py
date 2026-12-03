@@ -14,8 +14,8 @@ from odoo.tests import HttpCase, tagged
 from odoo.addons.portauth_odoo import finance_seed
 from odoo.addons.portauth_odoo.chain_header import encode_chain
 
-from portauth_chain.authorization import AuthorizationResult
-from portauth_chain.profiles import AuthorizationContext, d1_claims, d2_claims, d3_claims, root_claims
+from odoo.addons.portauth_odoo.portauth_chain.authorization import AuthorizationResult
+from odoo.addons.portauth_odoo.portauth_chain.profiles import AuthorizationContext, d1_claims, d2_claims, d3_claims, root_claims
 
 _ORDERS = {
     "ORDER-100": {"order_template_id": "ORDER-100", "buyer_id": "CALDWELL", "supplier_id": "BRENNER",

@@ -8,8 +8,8 @@ from psycopg2.errors import DeadlockDetected, SerializationFailure
 from odoo import http
 from odoo.exceptions import AccessError, ValidationError
 from odoo.http import request
-from portauth_chain.supplier_receiver import Receiver
-from portauth_chain.header import decode_chain
+from odoo.addons.portauth_odoo.portauth_chain.supplier_receiver import Receiver
+from odoo.addons.portauth_odoo.portauth_chain.header import decode_chain
 from ..supplier_repository import OdooStore
 
 _logger = logging.getLogger(__name__)

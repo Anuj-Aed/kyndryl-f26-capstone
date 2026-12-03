@@ -3,11 +3,11 @@ from datetime import datetime, timezone
 
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, tagged
-from portauth_chain.supplier_receiver import Receiver
-from portauth_chain.authorization import AuthorizationResult
-from portauth_chain.fixtures import build_valid_chain
-from portauth_chain.keys import KEY_NAMES, generate_private_jwk, kid_for
-from portauth_chain.profiles import AuthorizationContext
+from odoo.addons.portauth_odoo.portauth_chain.supplier_receiver import Receiver
+from odoo.addons.portauth_odoo.portauth_chain.authorization import AuthorizationResult
+from odoo.addons.portauth_odoo.portauth_chain.fixtures import build_valid_chain
+from odoo.addons.portauth_odoo.portauth_chain.keys import KEY_NAMES, generate_private_jwk, kid_for
+from odoo.addons.portauth_odoo.portauth_chain.profiles import AuthorizationContext
 from ..supplier_repository import OdooStore
 
 

@@ -12,7 +12,7 @@ from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, tagged
 from odoo.addons.portauth_odoo import guard, ingress
 
-from portauth_chain.authorization import AuthorizationResult
+from odoo.addons.portauth_odoo.portauth_chain.authorization import AuthorizationResult
 
 
 @tagged("post_install", "-at_install")
@@ -58,14 +58,16 @@ class TestAuthorizationGuard(TransactionCase):
         self.assertEqual(args["idempotency_key"], self.headers.idempotency_key)
 
     def test_timeout_raises_access_error_without_retry(self):
-        with patch("portauth_chain.authorization.request.urlopen", side_effect=TimeoutError()) as transport:
+        with patch("odoo.addons.portauth_odoo.portauth_chain.authorization.request.urlopen",
+                   side_effect=TimeoutError()) as transport:
             with self.assertRaisesRegex(AccessError, "decision_id=unavailable.*verifier_unavailable"):
                 self.call_guard()
         transport.assert_called_once()
         self.assertEqual(transport.call_args.kwargs["timeout"], guard.VERIFIER_TIMEOUT)
 
     def test_connection_refused_raises_access_error_without_retry(self):
-        with patch("portauth_chain.authorization.request.urlopen", side_effect=URLError("refused")) as transport:
+        with patch("odoo.addons.portauth_odoo.portauth_chain.authorization.request.urlopen",
+                   side_effect=URLError("refused")) as transport:
             with self.assertRaisesRegex(AccessError, "verifier_unavailable"):
                 self.call_guard()
         transport.assert_called_once()
@@ -112,7 +114,7 @@ class TestAuthorizationGuard(TransactionCase):
         for response in cases:
             with self.subTest(response=type(response).__name__):
                 opener = Mock(side_effect=response) if isinstance(response, Exception) else Mock(return_value=response)
-                with patch("portauth_chain.authorization.request.urlopen", opener):
+                with patch("odoo.addons.portauth_odoo.portauth_chain.authorization.request.urlopen", opener):
                     with self.assertRaises(AccessError):
                         self.call_guard()
 

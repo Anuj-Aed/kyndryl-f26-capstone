@@ -6,7 +6,7 @@ import hashlib
 import uuid
 from datetime import datetime, timezone
 
-from portauth_chain.profiles import AGENTS, AuthorizationContext, d1_claims, root_claims
+from odoo.addons.portauth_odoo.portauth_chain.profiles import AGENTS, AuthorizationContext, d1_claims, root_claims
 
 TEST_PASSWORD = "portauth-test"
 

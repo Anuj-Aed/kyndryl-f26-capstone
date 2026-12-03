@@ -1,7 +1,7 @@
 from odoo.addons.portauth_odoo import guard
 from odoo.addons.portauth_odoo.policy_map import POLICY_MAP
 
-from portauth_chain.authorization import AuthorizationResult
+from odoo.addons.portauth_odoo.portauth_chain.authorization import AuthorizationResult
 
 from .common import IngressCase
 from .finance_common import FinanceCase

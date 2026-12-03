@@ -1,26 +1,45 @@
 # PortAuth Odoo
 
-Odoo 19 module for enforcing scoped PortAuth credentials at protected ERP operations.
+An Odoo addon that checks delegated PortAuth credentials before selected AI-agent
+operations. The addon is installed in Odoo; PortAuth issuer and verifier
+services run separately and must be reachable from the Odoo server.
 
-Users in the "PortAuth Agent" group (`portauth_odoo.group_portauth_agent`) are AI agents. Everyone else, admins included, is treated as a human and is not affected.
+## Requirements
 
-An agent calling a JSON-2 endpoint (`/json/2/<model>/<method>`) with a method that is not read-only must send `X-PortAuth-Chain` (a base64url JSON array of credential JWTs, at most 32768 bytes) and `Idempotency-Key` (1 to 128 printable ASCII characters). Read-only calls need neither. Ingress checks shape only; it does not call the PortAuth engine.
+- Odoo 19.0 for this project build.
+- The Python packages `PyJWT[crypto]` and `cryptography`.
+- A configured PortAuth issuer and verifier, with public signing keys
+  registered at the verifier.
+- An API credential chain sent in `X-PortAuth-Chain` and an
+  `Idempotency-Key` on protected agent requests.
 
-A missing or malformed header is refused before the method runs: HTTP 403, `odoo.exceptions.AccessError`, message starting `PortAuth ingress: `. A method that passes can read the headers with `ingress.current()`. See [`docs/odoo-json2-hook.md`](../../docs/odoo-json2-hook.md).
+Configure `PORTAUTH_ENGINE_URL` and `PORTAUTH_ISSUER_URL` for the Odoo server.
+The module defaults to the service names used by the local Docker Compose
+deployment. Keep issuer signing keys outside Odoo and outside the repository.
 
-`purchase.order.line.write()` now calls PortAuth before agent writes (W5.2, W5.3, W6.1). It supports one draft RFQ line, with product, explicit price, and description changes. The guard uses the authenticated account's administrator-managed `portauth_agent_id`, a two-second verifier timeout, the signed original price, and Odoo's projected tax-inclusive PO total. Denials raise `AccessError` with an audit ID and failing constraint, or an explicit unavailable/not-evaluated marker.
+## Protected operations
 
-The guard also persists one `portauth.decision` per idempotency key and a
-`portauth.attempt` for each execution or retry (W7.1–W7.5). Independent cursors
-and transaction callbacks preserve rolled-back evidence, distinguish the local
-decision UUID from the engine audit ID, and replay a committed result without a
-second business mutation. See [`docs/evidence-log.md`](../../docs/evidence-log.md)
-for the data dictionary and the authenticated native lookup helper.
+Agent users are assigned to the **PortAuth Agent** group and linked to a
+PortAuth principal by an administrator. Human users keep the ordinary Odoo
+workflow. Agent writes to purchase-order lines, vendor-bill posting, and vendor
+payment registration are checked against the verifier before the business
+operation runs. Unsupported financial write paths are refused for agents.
+Other model writes remain governed by Odoo access rights and are not a general
+PortAuth boundary.
 
-The model guard also refuses an agent PO-line write through another RPC route without captured headers. Bill and payment methods still need their adapters; other model writes are not universally guarded yet. Human users are unchanged. See [`docs/odoo-po-guard.md`](../../docs/odoo-po-guard.md) for scope, setup, and live tests.
+The purchase-order guard supports one existing line on a draft RFQ. Product
+substitution requires the exact Odoo product ID to be bound in the delegated
+credential. Bill and payment checks derive the product binding from the
+purchase line connected to the bill.
 
-Run the module's Odoo tests (on a throwaway copy of the database):
+## Standalone packaging
 
-```bash
-./scripts/test_odoo_module.sh
-```
+The `portauth_chain` Python helpers used by the addon are included in this
+module, so an Odoo installation does not need the capstone repository on its
+Python path. The helper package is namespaced under this addon; keep changes to
+the shared capstone implementation synchronized when updating the packaged
+copy.
+
+The root capstone repository contains Docker Compose deployment examples,
+issuer configuration, and live acceptance scripts. Those project-specific
+files are not required to install the addon itself.

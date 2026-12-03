@@ -4,7 +4,7 @@ from odoo.addons.portauth_odoo.ingress import MAX_HEADER_BYTES
 
 from . import common
 from odoo.addons.portauth_odoo import guard
-from portauth_chain.authorization import AuthorizationResult
+from odoo.addons.portauth_odoo.portauth_chain.authorization import AuthorizationResult
 
 
 class TestHumanTraffic(common.IngressCase):

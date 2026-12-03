@@ -4,7 +4,7 @@ import odoo
 from odoo import api, fields, models
 from odoo.exceptions import AccessError
 
-from portauth_chain import profiles
+from odoo.addons.portauth_odoo.portauth_chain import profiles
 
 from .. import finance_seed
 

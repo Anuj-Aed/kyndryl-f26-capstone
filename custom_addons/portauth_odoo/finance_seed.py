@@ -12,7 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
 
-from portauth_chain.profiles import AGENTS
+from odoo.addons.portauth_odoo.portauth_chain.profiles import AGENTS
 
 from . import guard
 

@@ -4,7 +4,7 @@ from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, tagged
 from odoo.addons.portauth_odoo import finance_seed, guard
 
-from portauth_chain.profiles import AGENTS
+from odoo.addons.portauth_odoo.portauth_chain.profiles import AGENTS
 
 VERIFIED = {"isolated_seed", "bill_guard", "payment_guard", "state_snapshot"}
 

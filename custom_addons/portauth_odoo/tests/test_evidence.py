@@ -7,7 +7,7 @@ from odoo.addons.portauth_odoo import evidence, ingress
 from odoo.service import model as service_model
 from odoo.tests import TransactionCase, tagged
 
-from portauth_chain.authorization import AuthorizationResult
+from odoo.addons.portauth_odoo.portauth_chain.authorization import AuthorizationResult
 
 
 @tagged("post_install", "-at_install")

@@ -2,7 +2,7 @@ from urllib.parse import quote
 
 from odoo import api, fields, models
 
-from portauth_chain.po_context import ProfileError, baseline_from_chain, number, price_increase_pct
+from odoo.addons.portauth_odoo.portauth_chain.po_context import ProfileError, baseline_from_chain, number, price_increase_pct
 
 from .. import guard, ingress
 
@@ -88,7 +88,7 @@ class PurchaseOrderLine(models.Model):
                     [("line_id", "=", self.id)], limit=1)
                 if not scenario or scenario.original_price <= 0:
                     raise
-                from portauth_chain.po_context import Baseline
+                from odoo.addons.portauth_odoo.portauth_chain.po_context import Baseline
                 baseline = Baseline(order.name, str(self.id), scenario.original_price,
                                     order.currency_id.name)
             price = number(vals.get("price_unit", self.price_unit))
