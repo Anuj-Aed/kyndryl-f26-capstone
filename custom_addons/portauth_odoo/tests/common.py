@@ -73,7 +73,8 @@ class IngressCase(HttpCase):
         ctx = AuthorizationContext(self.line.order_id.name, str(self.line.id), 50.0, self.line.currency_id.name)
         root = root_claims(ctx, now)
         tokens = []
-        for claims in (root, d1_claims(root, now)):
+        for claims in (root, d1_claims(root, now, product_id=self.env.ref(
+                "portauth_odoo.product_ergonomic_keyboard").id)):
             payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
             tokens.append(f"header.{payload}.signature")
         self._profile_chain = encode_chain(tokens)

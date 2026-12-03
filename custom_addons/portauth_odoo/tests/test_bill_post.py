@@ -54,6 +54,7 @@ class TestBillPost(FinanceCase):
         self.assertAlmostEqual(context.pop("priceIncreasePct"), 4.9)
         self.assertEqual(context, {
             "vendorRef": "V-VENDOR", "amount": 5245.0,
+            "productId": str(self.scenario.binding["substitute_product_id"]),
             "authorizationContext": {"poId": self.scenario.po.name, "lineId": str(line.id),
                                      "originalPrice": 50.0, "currency": "USD"},
             "billId": str(bill.id),
@@ -168,7 +169,8 @@ class TestBillPost(FinanceCase):
         self.assertEqual(context["vendorRef"], "V-VENDOR")
         self.assertAlmostEqual(context["priceIncreasePct"], 4.9)
         self.assertEqual(context["authorizationContext"]["poId"], self.scenario.po.name)
-        self.assertEqual(set(context), {"vendorRef", "amount", "priceIncreasePct", "authorizationContext", "billId"})
+        self.assertEqual(set(context), {"vendorRef", "amount", "priceIncreasePct", "productId",
+                                        "authorizationContext", "billId"})
 
     def test_rpc_context_flags_do_not_reach_the_post(self):
         from odoo.addons.portauth_odoo.models.account_move import AccountMove

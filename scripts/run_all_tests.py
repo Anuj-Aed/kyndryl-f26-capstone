@@ -55,13 +55,13 @@ def native_summary_ok(output):
     return bool(summaries) and summaries[-1][0:2] == ('0', '0') and int(summaries[-1][2]) > 0
 
 
-def run_stage(name, command, directory, results, *, native=False):
+def run_stage(name, command, directory, results, *, native=False, environ=None):
     print('\n' + '=' * 72 + '\nRUNNING: ' + name + '\n' + '=' * 72, flush=True)
     started = time.monotonic()
     log = directory / (f'{len(results) + 1:02d}-' + re.sub('[^a-z0-9]+', '-', name.lower()).strip('-') + '.log')
     captured = []
     with log.open('w', encoding='utf-8') as stream:
-        proc = subprocess.Popen(command, cwd=ROOT, env=os.environ, stdout=subprocess.PIPE,
+        proc = subprocess.Popen(command, cwd=ROOT, env=os.environ if environ is None else environ, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
         try:
             for line in proc.stdout:
@@ -127,7 +127,17 @@ def main():
         stage('Live agent-first offer acceptance S01 S02 S03 S07', [py, '-m', 'simulation.tests.live_offer_suite',
               '--output', str(directory / ('offers-' + run_id))])
         deny = 'accept-deny-' + run_id
-        stage('Live deny and ingress fixtures', [py, '-m', 'simulation.tests.live_deny_suite', '--run-id', deny])
+        # The deny fixtures prepare the Odoo payment wizard through raw JSON-2,
+        # which isolated role services intentionally do not expose. Run this
+        # attack suite with fresh per-role Odoo API keys; the main business and
+        # security workflows continue to exercise the isolated agent services.
+        direct_env = os.environ.copy()
+        direct_env.pop('PORTAUTH_AGENT_SERVICES_REQUIRED', None)
+        for role in ('COORDINATOR', 'PROCUREMENT', 'AP', 'PAYMENTS'):
+            direct_env.pop('PORTAUTH_AGENT_' + role + '_URL', None)
+            direct_env.pop('PORTAUTH_AGENT_' + role + '_TOKEN', None)
+        stage('Live deny and ingress fixtures', [py, '-m', 'simulation.tests.live_deny_suite', '--run-id', deny],
+              environ=direct_env)
         stage('Independent deny-suite audit and Odoo verification', [py, '-m', 'scripts.verify_live_run', '.portauth/simulation/' + deny])
         stage('Live Brenner RPC bypass and ten-request concurrency', [py, '-m', 'simulation.tests.live_brenner_odoo'])
         stage('Live revocation and issuer-outage acceptance', [py, '-m', 'simulation.tests.live_security_suite',

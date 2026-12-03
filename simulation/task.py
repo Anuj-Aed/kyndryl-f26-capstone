@@ -90,8 +90,9 @@ class Task:
         from agents.delegation_client import delegate as remote_delegate, is_configured
         if is_configured(parent_role, self.environ):
             bill_id = profile_fields.get("bill_id") if parent_role == "procurement" else None
+            product_id = self.binding.get("substitute_product_id") if parent_role == "coordinator" else None
             self.chain = remote_delegate(
-                parent_role, self.chain, bill_id=bill_id, environ=self.environ)
+                parent_role, self.chain, bill_id=bill_id, product_id=product_id, environ=self.environ)
             if decode_unverified(self.chain[-1]).get("sub") != AGENTS[child_role]:
                 raise IntegrationError("delegation service returned the wrong child identity")
         else:
@@ -99,6 +100,8 @@ class Task:
             # generation. Hosted deployments configure role-owned services.
             wallet = Wallet(list(self.chain), parent_role, load_private_jwk(parent_role, self.environ))
             now = datetime.now(timezone.utc)
+            if parent_role == "coordinator":
+                profile_fields["product_id"] = self.binding["substitute_product_id"]
             profile = builder(wallet.parent_claims, now, **profile_fields)
             Delegator(wallet).mint_child(
                 AGENTS[child_role], profile["permissions"], profile["constraints"], now, profile["exp"])

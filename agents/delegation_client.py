@@ -62,10 +62,12 @@ def check_health(role, environ=None):
         raise AgentServiceError(f"{role} delegation service identity did not match")
 
 
-def delegate(role, chain, *, bill_id=None, expired_fixture=False, environ=None):
+def delegate(role, chain, *, bill_id=None, product_id=None, expired_fixture=False, environ=None):
     request = {"chain": list(chain)}
     if bill_id is not None:
         request["bill_id"] = str(bill_id)
+    if product_id is not None:
+        request["product_id"] = str(product_id)
     if expired_fixture:
         request["expired_fixture"] = True
     body = _request(role, "/delegate", body=request, environ=environ)

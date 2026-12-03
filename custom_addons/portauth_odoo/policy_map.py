@@ -26,8 +26,9 @@ POLICY_MAP = (
             "originalPrice, currency); the engine applies the limits the presented chain carries. Preview checks send "
             "committedAmount as zero, while the guarded write sends the proposed order total for cumulative accounting. "
             "Today's profiles (portauth_chain/profiles.py) carry an approved-vendor list, an amount cap of 12000, a "
-            "priceIncreasePct cap of 5 and the signed authorizationContext values. productId and substituteAttributes "
-            "are sent but no credential constraint binds them."
+            "priceIncreasePct cap of 5, the signed authorizationContext values, and an exact productId constraint "
+            "added by Delegation 1 from the seeded Odoo substitute product. Child credentials preserve that binding. "
+            "substituteAttributes are sent from trusted product-master values but are not individually bound."
         ),
         "downstream_records": (
             "The purchase order line and the purchase order totals."
@@ -42,10 +43,11 @@ POLICY_MAP = (
             "the order's vendor, company and currency, and the bill total against the order total."
         ),
         "context_fields": (
-            "vendorRef", "amount", "priceIncreasePct", "authorizationContext", "billId",
+            "vendorRef", "amount", "priceIncreasePct", "productId", "authorizationContext", "billId",
         ),
         "constraints_checked": (
-            "Odoo sends vendorRef, the bill total as amount, priceIncreasePct, authorizationContext and the bill's id as "
+            "Odoo sends vendorRef, the bill total as amount, priceIncreasePct, the matched purchase-line product as "
+            "productId, authorizationContext and the bill's id as "
             "billId; the engine applies the limits the presented chain carries. Today's d2 profile binds billId to the "
             "signed bill exactly, carries the root's amount cap of 12000, and its validity interval is the posting "
             "window."
@@ -64,13 +66,14 @@ POLICY_MAP = (
             "order relation."
         ),
         "context_fields": (
-            "vendorRef", "amount", "priceIncreasePct", "authorizationContext", "billId", "journalCode",
+            "vendorRef", "amount", "priceIncreasePct", "productId", "authorizationContext", "billId", "journalCode",
         ),
         "constraints_checked": (
             "Before the verifier, the adapter refuses locally unless the chain carries the exact billId of the bill, the "
             "amount equals the bill's residual with no payment difference, the wizard's company, currency, vendor and "
             "partner bank match the bill, and the journal is a bank or cash journal. Odoo then sends the actual amount, "
-            "journal code, bill and PO bindings, and the engine applies the limits the presented chain carries. Today's "
+            "journal code, bill and PO bindings, the matched purchase-line product as productId, and the engine applies "
+            "the limits the presented chain carries. Today's "
             "d3 profile mints a payment credential with an amount cap of 8000, a journalCode list of BNK1 and an expiry "
             "of at most 30 minutes. d2 also carries vendor_payment:register, bounded only by d2's own limits: the root's "
             "12000 cap and no journal list. The shared gate requires the Payments principal to execute payment, so AP cannot pay directly with d2."

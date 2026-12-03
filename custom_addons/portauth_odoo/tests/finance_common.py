@@ -163,7 +163,7 @@ class FinanceCase(HttpCase):
         if root_amount_cap is not None:
             root["constraints"] = [dict(c, value=root_amount_cap) if c.get("field") == "amount" else c
                                    for c in root["constraints"]]
-        links = [root, d1_claims(root, now)]
+        links = [root, d1_claims(root, now, product_id=scenario.binding["substitute_product_id"])]
         if leaf != "d1":
             links.append(d2_claims(links[-1], now, bill_id=bill_id))
         if leaf == "d3":

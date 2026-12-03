@@ -11,7 +11,7 @@ from portauth_chain.json_display import pretty_json
 from ..supplier_scope import internal_scope, require_scope
 
 SEED_FIELDS = {'namespace', 'po_ref', 'line_id', 'offer_id', 'original_price', 'unit_price',
-               'quantity', 'currency', 'vendor_ref', 'customer_ref'}
+               'buyer_product_id', 'quantity', 'currency', 'vendor_ref', 'customer_ref'}
 
 
 class Scenario(models.Model):

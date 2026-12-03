@@ -51,7 +51,7 @@ def expire_payment_fixture(role, chain, *, environ=None, now=None):
     return result
 
 
-def delegate_chain(role, chain, *, bill_id=None, expired_fixture=False, environ=None, now=None):
+def delegate_chain(role, chain, *, bill_id=None, product_id=None, expired_fixture=False, environ=None, now=None):
     """Mint the one child link prescribed for ``role`` using only its key."""
     if role not in HANDOFFS:
         raise ValueError("role does not delegate")
@@ -67,7 +67,11 @@ def delegate_chain(role, chain, *, bill_id=None, expired_fixture=False, environ=
             raise ValueError("only AP can create the expired-payment fixture")
         timestamp -= timedelta(seconds=30)
     fields = {}
-    if role == "procurement":
+    if role == "coordinator":
+        if product_id is None:
+            raise ValueError("coordinator delegation requires product_id")
+        fields["product_id"] = product_id
+    elif role == "procurement":
         if not isinstance(bill_id, str):
             raise ValueError("procurement delegation requires bill_id")
         fields["bill_id"] = bill_id
@@ -179,10 +183,10 @@ def _read_json(handler):
 
 def _dispatch(role, service_env, executor, path, body):
     if path == "/delegate":
-        if set(body) - {"chain", "bill_id", "expired_fixture"} or "chain" not in body:
+        if set(body) - {"chain", "bill_id", "product_id", "expired_fixture"} or "chain" not in body:
             raise ValueError
         return {"chain": delegate_chain(
-            role, body["chain"], bill_id=body.get("bill_id"),
+            role, body["chain"], bill_id=body.get("bill_id"), product_id=body.get("product_id"),
             expired_fixture=body.get("expired_fixture") is True, environ=service_env)}
     if path == "/fixture/expire":
         if set(body) != {"chain"}:

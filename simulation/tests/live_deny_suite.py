@@ -155,7 +155,8 @@ def _deny(context: LiveDenyContext, fixture: DenyFixture, ingress: bool, row: di
                        "amount": float(proposal["total"])}],
         "context": {"active_model": "account.move", "active_ids": [binding["bill_id"]],
                     "active_id": binding["bill_id"]}},
-        build_valid_chain(context.signers, context.ctx, now, binding["root"], bill_id=bill), key + ":wizard")
+        build_valid_chain(context.signers, context.ctx, now, binding["root"], bill_id=bill,
+                          product_id=binding["substitute_product_id"]), key + ":wizard")
     if status != 200 or not isinstance(wizard, list) or len(wizard) != 1 or type(wizard[0]) is not int:
         raise IntegrationError(f"{name}: payment wizard could not be prepared; protected payment was not submitted")
 
@@ -179,7 +180,8 @@ def _deny(context: LiveDenyContext, fixture: DenyFixture, ingress: bool, row: di
         if root_status != 201:
             raise IntegrationError("Issuer could not create the requested denial fixture")
         fixture_root = issued["credential"]
-    fixture_chain = fixture.build(context.signers, context.ctx, now, fixture_root, bill_id=bill)
+    fixture_chain = fixture.build(context.signers, context.ctx, now, fixture_root, bill_id=bill,
+                                  product_id=binding["substitute_product_id"])
     register_fixture_prefixes(fixture_chain, environ=context.backend.env)
     request_started = time.monotonic()
     status, body = backend.rpc(binding, "payments", "account.payment.register", "action_create_payments",

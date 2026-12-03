@@ -167,12 +167,17 @@ def _replace(constraints: list[dict[str, Any]], field: str, **changes: Any) -> l
     return [dict(c, **changes) if c.get("field") == field else c for c in constraints]
 
 
-def d1_claims(root: dict[str, Any], now: datetime) -> dict[str, Any]:
-    """Coordinator → Procurement: everything the root grants, price increases capped at 5 %."""
+def d1_claims(root: dict[str, Any], now: datetime, *, product_id: str | int | None = None) -> dict[str, Any]:
+    """Coordinator → Procurement: root authority plus a 5% price cap and optional exact product binding."""
     constraints = [
         *root["constraints"],
         {"type": "NumericLimitConstraint", "field": "priceIncreasePct", "operator": "lte", "value": PRICE_INCREASE_CAP_PCT},
     ]
+    if product_id is not None:
+        if isinstance(product_id, bool) or not str(product_id).isdigit() or int(product_id) <= 0:
+            raise ValueError("product_id must be a positive Odoo product ID")
+        constraints.append({"type": "StringPatternConstraint", "field": "productId",
+                           "matchType": "exact", "pattern": str(product_id)})
     return delegate(root, AGENTS["procurement"], root["permissions"], constraints, now)
 
 

@@ -82,7 +82,8 @@ def new_case(backend, audiences, namespace):
     ctx = AuthorizationContext(binding['po_ref'], str(binding['line_id']), 50.0, 'USD')
     signers = {n: load_private_jwk(n, os.environ) for n in KEY_NAMES}
     chain = build_valid_chain(signers, ctx, datetime.now(timezone.utc), binding['root'],
-                              bill_id=str(binding['bill_id']))
+                              bill_id=str(binding['bill_id']),
+                              product_id=binding['substitute_product_id'])
     return binding, dict(request['offer']), chain, signers
 
 

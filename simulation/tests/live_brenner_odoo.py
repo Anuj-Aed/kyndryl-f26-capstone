@@ -38,7 +38,8 @@ def main():
     binding = prepare(backend, request, metadata['audiences'])
     ctx = AuthorizationContext(binding['po_ref'], str(binding['line_id']), 50, 'USD')
     signers = {n: load_private_jwk(n, os.environ) for n in KEY_NAMES}
-    chain = build_valid_chain(signers, ctx, datetime.now(timezone.utc), binding['root'])[:2]
+    chain = build_valid_chain(signers, ctx, datetime.now(timezone.utc), binding['root'],
+                              product_id=binding['substitute_product_id'])[:2]
     register_chain(chain)
     body = backend.bridge.vendor_request('accept', binding, request['offer'], chain)
     native = vendor_provider._call('/admin/evidence', {'namespace': binding['namespace']})

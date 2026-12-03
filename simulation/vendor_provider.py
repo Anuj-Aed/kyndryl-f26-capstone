@@ -70,6 +70,7 @@ def prepare(request, buyer_binding, audiences, root_credential=None):
         os.environ.get('PORTAUTH_ISSUER_KEY', 'dev-issuer-key-change-me'), audiences=audiences)['credential']
     seed = {'namespace': request['namespace'], 'po_ref': buyer_binding['po_ref'],
             'line_id': str(buyer_binding['line_id']), 'offer_id': offer['offer_id'],
+            'buyer_product_id': str(buyer_binding['substitute_product_id']),
             'original_price': order['original_unit_price'], 'unit_price': offer['unit_price'],
             'quantity': int(order['quantity']), 'currency': order['currency'],
             'vendor_ref': 'V-VENDOR', 'customer_ref': offer['customer_ref']}

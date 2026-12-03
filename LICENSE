@@ -1,0 +1,13 @@
+PortAuth Odoo Capstone Project
+
+The original code in this repository is licensed under the GNU Lesser
+General Public License, version 3.0 (LGPL-3.0-only).
+
+The complete LGPL version 3 license text is provided in COPYING.LESSER.
+Because LGPLv3 incorporates the GNU General Public License version 3,
+the complete GPLv3 text is provided in COPYING.
+
+SPDX-License-Identifier: LGPL-3.0-only
+
+Third-party software, vendored sources, container images, and other external
+components remain subject to their respective copyright and license terms.

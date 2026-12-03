@@ -67,7 +67,7 @@ class DelegationProfileTests(unittest.TestCase):
     def setUp(self):
         self.now = THURSDAY_3PM_UTC
         self.root = root_claims(DEMO_CONTEXT, self.now)
-        self.d1 = d1_claims(self.root, self.now)
+        self.d1 = d1_claims(self.root, self.now, product_id=105)
         self.d2 = d2_claims(self.d1, self.now)
         self.d3 = d3_claims(self.d2, self.now)
 
@@ -95,6 +95,28 @@ class DelegationProfileTests(unittest.TestCase):
     def test_d1_caps_price_increase_at_five_percent(self):
         cap = by_field(self.d1, "priceIncreasePct")
         self.assertEqual((cap["operator"], cap["value"]), ("lte", 5))
+
+    def test_d1_binds_exact_approved_product_and_children_preserve_it(self):
+        expected = {"type": "StringPatternConstraint", "field": "productId",
+                    "matchType": "exact", "pattern": "105"}
+        self.assertEqual(by_field(self.d1, "productId"), expected)
+        self.assertEqual(by_field(self.d2, "productId"), expected)
+        self.assertEqual(by_field(self.d3, "productId"), expected)
+        self.assertIsNone(check_attenuation(self.root, self.d1))
+
+    def test_d1_rejects_invalid_product_id(self):
+        for product_id in (0, -1, "", "0", "abc", True):
+            with self.subTest(product_id=product_id), self.assertRaises(ValueError):
+                d1_claims(self.root, self.now, product_id=product_id)
+
+    def test_child_cannot_remove_or_change_product_binding(self):
+        for mutation in ("remove", "change"):
+            child = d2_claims(self.d1, self.now)
+            if mutation == "remove":
+                child["constraints"] = [c for c in child["constraints"] if c["field"] != "productId"]
+            else:
+                by_field(child, "productId")["pattern"] = "106"
+            self.assertIsNotNone(check_attenuation(self.d1, child))
 
     def test_d2_drops_purchase_order_write(self):
         self.assertNotIn("purchase_order:write_line", self.d2["permissions"])

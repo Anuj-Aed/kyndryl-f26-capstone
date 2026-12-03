@@ -100,7 +100,7 @@ def run(*, calls=20, warmup=3, environ=None, run_id=None):
         "coordinator", "amend", binding, proposal, chain, "single",
         calls=calls, warmup=warmup, environ=env)
 
-    chain = delegate("coordinator", chain, environ=env)
+    chain = delegate("coordinator", chain, product_id=binding["substitute_product_id"], environ=env)
     backend.register_chain(chain)
     amended = backend.perform("amend", binding, proposal, chain, "benchmark:" + namespace + ":setup:amend")
     if amended.status != "PERMIT" or amended.outcome != "committed":

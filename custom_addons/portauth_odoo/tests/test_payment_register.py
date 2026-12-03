@@ -82,6 +82,7 @@ class TestPaymentRegister(FinanceCase):
         self.assertAlmostEqual(context.pop("priceIncreasePct"), 4.9)
         self.assertEqual(context, {
             "vendorRef": "V-VENDOR", "amount": 5245.0, "journalCode": "BNK1", "billId": str(bill.id),
+            "productId": str(self.scenario.binding["substitute_product_id"]),
             "authorizationContext": {"poId": self.scenario.po.name, "lineId": str(line.id),
                                      "originalPrice": 50.0, "currency": "USD"},
         })

@@ -40,7 +40,7 @@ def main(argv=None):
     root = args.root.read_text().strip()
     key = load_private_jwk("coordinator")
     now = datetime.now(timezone.utc)
-    child = d1_claims(decode_unverified(root), now)
+    child = d1_claims(decode_unverified(root), now, product_id=scenario["substituteProductId"])
     chain = [root, sign(child, key)]
     register_chain(chain)
 
@@ -90,7 +90,8 @@ def main(argv=None):
             "Authorization": "Bearer " + os.environ.get("PORTAUTH_ISSUER_KEY", "dev-issuer-key-change-me")})
         with urlopen(req, timeout=5) as response:
             token = json.load(response)["credential"]
-        variant = [token, sign(d1_claims(decode_unverified(token), now), key)]
+        variant = [token, sign(d1_claims(decode_unverified(token), now,
+                                       product_id=scenario["substituteProductId"]), key)]
         register_chain(variant)
         return variant
 

@@ -19,7 +19,7 @@ from simulation.wbs_bridge import FINANCE_FIELDS, WBSBridge
 
 KEY = "admin-key-xyz"
 ENVIRONMENT = {"PORTAUTH_FINANCE_ADMIN_KEY": KEY, "PORTAUTH_ODOO_URL": "http://odoo.test:8069/",
-               "PORTAUTH_ODOO_DATABASE": "portauth_unit"}
+               "PORTAUTH_ODOO_DATABASE": "portauth_unit", "PORTAUTH_AGENT_SERVICES_REQUIRED": ""}
 VERSIONS = {"odoo": "19.0-test", "portauth_odoo": "19.0.1.3.0"}
 
 

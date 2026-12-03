@@ -188,6 +188,7 @@ def bill_candidate(bill, headers, operation: str, *, expected_state: str) -> Bil
         "vendorRef": order.partner_id.ref,
         "amount": bill.amount_total,
         "priceIncreasePct": increase,
+        "productId": str(order_line.product_id.id),
         "authorizationContext": {
             "poId": order.name, "lineId": str(order_line.id),
             "originalPrice": baseline.original_price, "currency": order.currency_id.name,

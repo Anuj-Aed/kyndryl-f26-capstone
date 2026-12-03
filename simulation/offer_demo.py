@@ -153,8 +153,8 @@ class OfferWorkflow:
             self.task.chain = [self.binding['unknown_root']]
             self.events.emit(self.scenario_id, 'Demo setup', 'INFO', 'Safety test: this agent is deliberately given permission from an unfamiliar issuer. The company checks must reject it.')
         if not self.root_credential:
-            def order_only_claims(parent, now):
-                claims = d1_claims(parent, now)
+            def order_only_claims(parent, now, **kwargs):
+                claims = d1_claims(parent, now, **kwargs)
                 claims['permissions'] = ['purchase_order:write_line', 'vendor_order:submit']
                 return claims
             self.task.delegate('coordinator', 'procurement', order_only_claims)

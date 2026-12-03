@@ -17,7 +17,7 @@ class TestSupplierOdoo(TransactionCase):
         super().setUp()
         self.model = self.env['portauth.supplier.scenario']
         self.seed = dict(namespace='native-test', po_ref='PO-native', line_id='1', offer_id='Q-049',
-                         original_price='50.00', unit_price='52.45', quantity=100,
+                         buyer_product_id='22', original_price='50.00', unit_price='52.45', quantity=100,
                          currency='USD', vendor_ref='V-VENDOR', customer_ref='C-CALDWELL')
         self.model._seed(self.seed)
         self.scenario = self.model.search([('namespace', '=', self.seed['namespace'])])
@@ -45,6 +45,7 @@ class TestSupplierOdoo(TransactionCase):
         call = self.verifier.call_args.kwargs
         self.assertEqual(call['engine_url'], 'http://brenner-engine:3200')
         self.assertEqual(call['context']['amount'], 5245)
+        self.assertEqual(call['context']['productId'], '22')
 
     def test_policy_denial_is_durable_without_confirming_sales_order(self):
         self.verifier.return_value = AuthorizationResult(False, 'deny-audit', error='credential_revoked')

@@ -39,10 +39,10 @@ ROOT, D1, D2, D3 = range(4)
 
 
 def chain_claims(ctx: AuthorizationContext, now: datetime, root: Optional[Claims] = None, *,
-                 bill_id: Optional[str] = None) -> list[Claims]:
+                 bill_id: Optional[str] = None, product_id: int | str = 1) -> list[Claims]:
     """With `bill_id`, d2 (and so d3) binds payment to that one bill; needs Person 2's `d2_claims(..., bill_id=)`."""
     root = root if root is not None else root_claims(ctx, now)
-    d1 = d1_claims(root, now)
+    d1 = d1_claims(root, now, product_id=product_id)
     d2 = d2_claims(d1, now) if bill_id is None else d2_claims(d1, now, bill_id=bill_id)
     return [root, d1, d2, d3_claims(d2, now)]
 
@@ -58,18 +58,20 @@ def build_valid_chain(
     root_token: Optional[str] = None,
     *,
     bill_id: Optional[str] = None,
+    product_id: int | str = 1,
 ) -> list[str]:
     """Root plus d1–d3. Pass `root_token` to delegate from a root the live issuer signed."""
     if root_token is None:
-        return sign_chain(chain_claims(ctx, now, bill_id=bill_id), signers)
-    claims = chain_claims(ctx, now, root=decode_unverified(root_token), bill_id=bill_id)
+        return sign_chain(chain_claims(ctx, now, bill_id=bill_id, product_id=product_id), signers)
+    claims = chain_claims(ctx, now, root=decode_unverified(root_token), bill_id=bill_id, product_id=product_id)
     return [root_token, *sign_chain(claims, signers)[1:]]
 
 
-def payment_context(ctx: AuthorizationContext) -> dict[str, Any]:
+def payment_context(ctx: AuthorizationContext, *, product_id: int | str = 1) -> dict[str, Any]:
     """A payment the valid chain permits, so each deny fixture fails only for its own reason."""
     return request_context(
-        ctx, "vendor_payment:register", vendorRef="V-VENDOR", amount=7000.0, priceIncreasePct=4.9, journalCode="BNK1"
+        ctx, "vendor_payment:register", vendorRef="V-VENDOR", amount=7000.0, priceIncreasePct=4.9,
+        productId=str(product_id), journalCode="BNK1"
     )
 
 
@@ -89,8 +91,9 @@ class DenyFixture:
 
 
 def _start(ctx: AuthorizationContext, now: datetime, root_token: Optional[str],
-           bill_id: Optional[str] = None) -> list[Claims]:
-    return chain_claims(ctx, now, root=decode_unverified(root_token) if root_token else None, bill_id=bill_id)
+           bill_id: Optional[str] = None, product_id: int | str = 1) -> list[Claims]:
+    return chain_claims(ctx, now, root=decode_unverified(root_token) if root_token else None,
+                        bill_id=bill_id, product_id=product_id)
 
 
 def _finish(claims: list[Claims], signers: Signers, root_token: Optional[str]) -> list[str]:
@@ -102,8 +105,8 @@ def _finish(claims: list[Claims], signers: Signers, root_token: Optional[str]) -
 
 def _mutating(mutate: Callable[[list[Claims], datetime], None]) -> Builder:
     def build(signers: Signers, ctx: AuthorizationContext, now: datetime, root_token: Optional[str] = None, *,
-              bill_id: Optional[str] = None) -> list[str]:
-        claims = _start(ctx, now, root_token, bill_id)
+              bill_id: Optional[str] = None, product_id: int | str = 1) -> list[str]:
+        claims = _start(ctx, now, root_token, bill_id, product_id)
         mutate(claims, now)
         return _finish(claims, signers, root_token)
 
@@ -149,8 +152,9 @@ def _wrong_audience(claims: list[Claims], now: datetime) -> None:
 
 
 def _wrong_vendor(signers: Signers, ctx: AuthorizationContext, now: datetime,
-                 root_token: Optional[str] = None, *, bill_id: Optional[str] = None) -> list[str]:
-    claims = _start(ctx, now, root_token, bill_id)
+                 root_token: Optional[str] = None, *, bill_id: Optional[str] = None,
+                 product_id: int | str = 1) -> list[str]:
+    claims = _start(ctx, now, root_token, bill_id, product_id)
     # A live root's signature belongs to the issuer service, not the local
     # fixture signer. The smoke runner issues a wrong-vendor root through that
     # service; only create descendants here when a live root was supplied.
@@ -173,8 +177,8 @@ def _unsupported_constraint(claims: list[Claims], now: datetime) -> None:
 
 
 def _bad_signature(signers: Signers, ctx: AuthorizationContext, now: datetime, root_token: Optional[str] = None, *,
-                   bill_id: Optional[str] = None) -> list[str]:
-    claims = _start(ctx, now, root_token, bill_id)
+                   bill_id: Optional[str] = None, product_id: int | str = 1) -> list[str]:
+    claims = _start(ctx, now, root_token, bill_id, product_id)
     tokens = _finish(claims, signers, root_token)
     impostor = dict(signers["procurement"], kid=signers["coordinator"]["kid"])
     tokens[D1] = sign(claims[D1], impostor)
@@ -182,8 +186,8 @@ def _bad_signature(signers: Signers, ctx: AuthorizationContext, now: datetime, r
 
 
 def _malformed(signers: Signers, ctx: AuthorizationContext, now: datetime, root_token: Optional[str] = None, *,
-               bill_id: Optional[str] = None) -> list[str]:
-    tokens = build_valid_chain(signers, ctx, now, root_token, bill_id=bill_id)
+               bill_id: Optional[str] = None, product_id: int | str = 1) -> list[str]:
+    tokens = build_valid_chain(signers, ctx, now, root_token, bill_id=bill_id, product_id=product_id)
     tokens[D2] = "not-a-jwt"
     return tokens
 

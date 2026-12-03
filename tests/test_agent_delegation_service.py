@@ -25,12 +25,15 @@ class AgentDelegationServiceTests(unittest.TestCase):
         return {env_var(role): encode_env_value(self.keys[role])}
 
     def test_each_role_needs_only_its_own_private_key(self):
-        coordinator = delegate_chain("coordinator", self.chain[:1], environ=self.environment("coordinator"))
+        coordinator = delegate_chain("coordinator", self.chain[:1], product_id=9,
+                                     environ=self.environment("coordinator"))
         procurement = delegate_chain("procurement", coordinator, bill_id="42",
                                      environ=self.environment("procurement"))
         ap = delegate_chain("ap", procurement, environ=self.environment("ap"))
         self.assertEqual([decode_unverified(token)["sub"] for token in ap],
                          [AGENTS["coordinator"], AGENTS["procurement"], AGENTS["ap"], AGENTS["payments"]])
+        self.assertEqual(next(c for c in decode_unverified(ap[1])["constraints"]
+                              if c["field"] == "productId")["pattern"], "9")
         self.assertEqual(set(self.environment("coordinator")), {env_var("coordinator")})
 
     def test_role_cannot_sign_a_different_handoff(self):
@@ -66,9 +69,11 @@ class AgentDelegationServiceTests(unittest.TestCase):
             url = f"http://127.0.0.1:{server.server_port}"
             env = {"PORTAUTH_AGENT_COORDINATOR_URL": url,
                    "PORTAUTH_AGENT_COORDINATOR_TOKEN": token}
-            result = remote_delegate("coordinator", self.chain[:1], environ=env)
+            result = remote_delegate("coordinator", self.chain[:1], product_id=9, environ=env)
             self.assertEqual(result[0], self.chain[0])
             self.assertEqual(decode_unverified(result[-1])["sub"], AGENTS["procurement"])
+            self.assertEqual(next(c for c in decode_unverified(result[-1])["constraints"]
+                                  if c["field"] == "productId")["pattern"], "9")
             bad = Request(url + "/delegate", data=json.dumps({"chain": self.chain[:1]}).encode(),
                           headers={"Content-Type": "application/json"}, method="POST")
             try:

@@ -106,7 +106,8 @@ class LiveDenySuiteTests(unittest.TestCase):
         self.odoo = FakeOdoo()
         self.events = Events(self.directory, self.stream)
         self.addCleanup(self.events.close)
-        binding = {"namespace": "run-1-DENY", "database": "demo", "bill_id": 18, "journal_ids": {"BNK1": 31},
+        binding = {"namespace": "run-1-DENY", "database": "demo", "bill_id": 18,
+                   "substitute_product_id": 4, "journal_ids": {"BNK1": 31},
                    "api_keys": {"payments": "pay-secret"}, "root": "live.root.token"}
         baseline = [{"checkpoint": "post", "receiver": "Odoo", "idempotency_key": "sim:post",
                      "status": "PERMIT", "constraint": "", "decision_id": "d-post", "audit_record_id": "a-post",
@@ -118,8 +119,8 @@ class LiveDenySuiteTests(unittest.TestCase):
             directory=self.directory, events=self.events, actions=[], rows=[])
         self.valid_calls = []
 
-        def valid_chain(signers, ctx, now, root_token=None, *, bill_id=None):
-            self.valid_calls.append((root_token, bill_id))
+        def valid_chain(signers, ctx, now, root_token=None, *, bill_id=None, product_id=1):
+            self.valid_calls.append((root_token, bill_id, product_id))
             return list(VALID_CHAIN)
 
         patcher = patch.object(suite, "build_valid_chain", side_effect=valid_chain)
@@ -129,8 +130,8 @@ class LiveDenySuiteTests(unittest.TestCase):
     def fixture(self, name):
         self.build_calls = []
 
-        def build(signers, ctx, now, root_token=None, *, bill_id=None):
-            self.build_calls.append((root_token, bill_id))
+        def build(signers, ctx, now, root_token=None, *, bill_id=None, product_id=1):
+            self.build_calls.append((root_token, bill_id, product_id))
             return list(DENY_CHAIN)
 
         return replace(FIXTURES[name], build=build)
@@ -159,8 +160,8 @@ class LiveDenySuiteTests(unittest.TestCase):
         self.assertEqual(payment.get_header("Idempotency-key"), key)
         self.assertEqual(list(decode_chain(payment.get_header("X-portauth-chain"))), DENY_CHAIN)
         self.assertEqual(json.loads(payment.data)["ids"], [77])
-        self.assertEqual(self.valid_calls, [("live.root.token", "18")])
-        self.assertEqual(self.build_calls, [("live.root.token", "18")])
+        self.assertEqual(self.valid_calls, [("live.root.token", "18", 4)])
+        self.assertEqual(self.build_calls, [("live.root.token", "18", 4)])
 
         [row] = self.context.rows
         self.assertTrue(row["passed"], row["failure"])

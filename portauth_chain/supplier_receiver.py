@@ -63,6 +63,7 @@ def _authorization_context(data, payment, *, preview):
         vendorRef=data["vendor_ref"], amount=float(total),
         committedAmount=0 if preview else float(total),
         priceIncreasePct=float((money(data["unit_price"]) / money(data["original_price"]) - 1) * 100),
+        productId=str(data["buyer_product_id"]),
         authorizationContext=dict(
             poId=data["po_ref"], lineId=data["line_id"],
             originalPrice=float(money(data["original_price"])), currency=data["currency"]),

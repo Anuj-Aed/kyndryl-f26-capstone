@@ -31,7 +31,8 @@ class BridgeTests(unittest.TestCase):
 
     def native(self, action="amend", key="native-key"):
         now = datetime.now(timezone.utc)
-        claims = profiles.d1_claims(decode_unverified(self.binding["root"]), now)
+        claims = profiles.d1_claims(decode_unverified(self.binding["root"]), now,
+                                    product_id=self.binding["substitute_product_id"])
         chain = [self.binding["root"], sign(claims, self.providers.service.keys["coordinator"])]
         if action in {"post", "pay", "remit"}:
             claims = profiles.d2_claims(claims, now, bill_id=str(self.binding["bill_id"]))
